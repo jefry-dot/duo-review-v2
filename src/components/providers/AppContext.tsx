@@ -1,0 +1,171 @@
+'use client';
+
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import { todayDateString, type UserProfile } from '@/types/database';
+
+interface AppContextValue {
+  profile: UserProfile;
+  streak: number;
+  todaySeconds: number;
+  totalSeconds: number;
+  updateProfileState: (next: Partial<UserProfile>) => void;
+  setStreak: (n: number) => void;
+  refreshStudyTime: () => Promise<void>;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+interface AppProviderProps {
+  initialProfile: UserProfile;
+  initialStreak: number;
+  initialTodaySeconds: number;
+  initialTotalSeconds: number;
+  children: React.ReactNode;
+}
+
+export function AppProvider({
+  initialProfile,
+  initialStreak,
+  initialTodaySeconds,
+  initialTotalSeconds,
+  children,
+}: AppProviderProps) {
+  const [profile, setProfile] = useState<UserProfile>(initialProfile);
+  const [streak, setStreak] = useState<number>(initialStreak);
+  const [todaySeconds, setTodaySeconds] = useState<number>(initialTodaySeconds);
+  const [totalSeconds, setTotalSeconds] = useState<number>(initialTotalSeconds);
+
+  const pendingDeltaRef = useRef<number>(0);
+  const flushingRef = useRef<boolean>(false);
+
+  const flushStudySeconds = useCallback(async (useBeacon = false) => {
+    const delta = pendingDeltaRef.current;
+    if (delta <= 0 || flushingRef.current) return;
+
+    pendingDeltaRef.current = 0;
+    const payload = JSON.stringify({ date: todayDateString(), delta });
+
+    if (useBeacon && typeof navigator !== 'undefined' && navigator.sendBeacon) {
+      const blob = new Blob([payload], { type: 'application/json' });
+      navigator.sendBeacon('/api/study-time', blob);
+      return;
+    }
+
+    flushingRef.current = true;
+    try {
+      const res = await fetch('/api/study-time', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          todaySeconds?: number;
+          totalSeconds?: number;
+        };
+        if (typeof data.todaySeconds === 'number') {
+          setTodaySeconds((prev) => Math.max(prev, data.todaySeconds!));
+        }
+        if (typeof data.totalSeconds === 'number') {
+          setTotalSeconds((prev) => Math.max(prev, data.totalSeconds!));
+        }
+      } else {
+        pendingDeltaRef.current += delta;
+      }
+    } catch {
+      pendingDeltaRef.current += delta;
+    } finally {
+      flushingRef.current = false;
+    }
+  }, []);
+
+  const refreshStudyTime = useCallback(async () => {
+    try {
+      const res = await fetch('/api/study-time', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        todaySeconds?: number;
+        totalSeconds?: number;
+      };
+      if (typeof data.todaySeconds === 'number') {
+        setTodaySeconds(data.todaySeconds + pendingDeltaRef.current);
+      }
+      if (typeof data.totalSeconds === 'number') {
+        setTotalSeconds(data.totalSeconds + pendingDeltaRef.current);
+      }
+    } catch {
+      // Ignore network hiccup
+    }
+  }, []);
+
+  // Tick every 1s when tab is active, flush to Supabase RPC every 30s
+  useEffect(() => {
+    const tickId = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      pendingDeltaRef.current += 1;
+      setTodaySeconds((prev) => prev + 1);
+      setTotalSeconds((prev) => prev + 1);
+
+      if (pendingDeltaRef.current >= 30) {
+        void flushStudySeconds(false);
+      }
+    }, 1000);
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        void flushStudySeconds(true);
+      } else {
+        void refreshStudyTime();
+      }
+    };
+
+    const handlePageHide = () => {
+      void flushStudySeconds(true);
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pagehide', handlePageHide);
+
+    return () => {
+      window.clearInterval(tickId);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pagehide', handlePageHide);
+      void flushStudySeconds(true);
+    };
+  }, [flushStudySeconds, refreshStudyTime]);
+
+  const updateProfileState = useCallback((next: Partial<UserProfile>) => {
+    setProfile((prev) => ({ ...prev, ...next }));
+  }, []);
+
+  return (
+    <AppContext.Provider
+      value={{
+        profile,
+        streak,
+        todaySeconds,
+        totalSeconds,
+        updateProfileState,
+        setStreak,
+        refreshStudyTime,
+      }}
+    >
+      {children}
+    </AppContext.Provider>
+  );
+}
+
+export function useAppContext() {
+  const ctx = useContext(AppContext);
+  if (!ctx) {
+    throw new Error('useAppContext must be used inside AppProvider');
+  }
+  return ctx;
+}

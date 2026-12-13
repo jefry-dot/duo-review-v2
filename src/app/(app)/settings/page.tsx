@@ -1,0 +1,199 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useAppContext } from '@/components/providers/AppContext';
+import { useToast } from '@/components/providers/ToastProvider';
+import {
+  CEFR_LEVELS,
+  SUPPORTED_LANGUAGES,
+  TOEFL_TRACKS,
+  type CefrLevel,
+  type ToeflTrack,
+} from '@/types/database';
+
+export default function SettingsPage() {
+  const router = useRouter();
+  const { toast } = useToast();
+  const { profile, updateProfileState } = useAppContext();
+
+  const [targetLang, setTargetLang] = useState(profile.target_lang);
+  const [nativeLang, setNativeLang] = useState(profile.native_lang);
+  const [cefrLevel, setCefrLevel] = useState<CefrLevel>(profile.cefr_level);
+  const [toeflTrack, setToeflTrack] = useState<ToeflTrack>(profile.toefl_track);
+  const [dailyGoal, setDailyGoal] = useState(profile.daily_goal_minutes);
+  const [saving, setSaving] = useState(false);
+  const [aiStatus, setAiStatus] = useState<{
+    hasGemini: boolean;
+    hasGroq: boolean;
+    active: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    fetch('/api/profile')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.aiStatus) setAiStatus(d.aiStatus);
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const res = await fetch('/api/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          target_lang: targetLang,
+          native_lang: nativeLang,
+          cefr_level: cefrLevel,
+          toefl_track: toeflTrack,
+          daily_goal_minutes: Number(dailyGoal) || 30,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast(data.error || 'Gagal menyimpan setelan');
+        return;
+      }
+      updateProfileState(data.profile);
+      toast('Setelan profil berhasil disimpan ✅');
+      router.refresh();
+    } catch {
+      toast('Gagal menghubungi server');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4 animate-fade-in">
+      <div className="duo-card p-5 sm:p-6">
+        <h1 className="text-xl font-black text-duo-text">⚙️ Setelan Akun &amp; Belajar</h1>
+        <p className="mt-1 text-sm text-duo-muted">
+          Kosakata, bank soal, dan riwayat chat Coach AI otomatis terpisah rapi per bahasa target.
+        </p>
+
+        <div className="duo-card-sub mt-4 space-y-1.5 p-4 text-sm">
+          <div>
+            <span className="text-duo-muted">Pengguna: </span>
+            <b className="text-duo-text">@{profile.username}</b>
+          </div>
+          <div>
+            <span className="text-duo-muted">Email: </span>
+            <span className="text-duo-text">{profile.email || '-'}</span>
+          </div>
+          <div className="pt-1">
+            {aiStatus === null ? (
+              <span className="text-xs text-duo-muted">Memeriksa status AI server...</span>
+            ) : aiStatus.active ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-duo-green/40 bg-duo-green/15 px-2.5 py-0.5 text-xs font-extrabold text-duo-green">
+                ✅ AI Aktif ({aiStatus.hasGemini ? 'Gemini 3.8' : ''}
+                {aiStatus.hasGemini && aiStatus.hasGroq ? ' + ' : ''}
+                {aiStatus.hasGroq ? 'Groq Fallback' : ''})
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-duo-yellow/40 bg-duo-yellow/15 px-2.5 py-0.5 text-xs font-extrabold text-duo-yellow">
+                ⚠️ GEMINI_API_KEYS belum diatur di .env.local (Mode lokal tetap berjalan)
+              </span>
+            )}
+          </div>
+        </div>
+
+        <form onSubmit={handleSave} className="mt-5 space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1.5 block text-xs font-extrabold tracking-wider text-duo-muted uppercase">
+                Bahasa yang Dipelajari
+              </label>
+              <select
+                value={targetLang}
+                onChange={(e) => setTargetLang(e.target.value)}
+                className="duo-input"
+              >
+                {SUPPORTED_LANGUAGES.map((lang) => (
+                  <option key={lang} value={lang}>
+                    {lang}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-xs text-duo-muted">
+                Pilih <b>Russian</b> untuk mengaktifkan menu Kanvas Cyrillic &amp; Kuis 33 Huruf.
+              </p>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-extrabold tracking-wider text-duo-muted uppercase">
+                Bahasa Penjelasan / Terjemahan
+              </label>
+              <input
+                type="text"
+                value={nativeLang}
+                onChange={(e) => setNativeLang(e.target.value)}
+                className="duo-input"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-extrabold tracking-wider text-duo-muted uppercase">
+                Level CEFR Saat Ini
+              </label>
+              <select
+                value={cefrLevel}
+                onChange={(e) => setCefrLevel(e.target.value as CefrLevel)}
+                className="duo-input"
+              >
+                {CEFR_LEVELS.map((lvl) => (
+                  <option key={lvl} value={lvl}>
+                    {lvl}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-extrabold tracking-wider text-duo-muted uppercase">
+                Target Track TOEFL
+              </label>
+              <select
+                value={toeflTrack}
+                onChange={(e) => setToeflTrack(e.target.value as ToeflTrack)}
+                className="duo-input"
+              >
+                {TOEFL_TRACKS.map((t) => (
+                  <option key={t} value={t}>
+                    TOEFL {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-extrabold tracking-wider text-duo-muted uppercase">
+              Target Belajar Harian (Menit)
+            </label>
+            <input
+              type="number"
+              min={5}
+              max={240}
+              value={dailyGoal}
+              onChange={(e) => setDailyGoal(Number(e.target.value))}
+              className="duo-input max-w-[200px]"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={saving}
+            className="duo-btn duo-btn-primary w-full sm:w-auto sm:min-w-[220px]"
+          >
+            {saving ? 'Menyimpan...' : 'Simpan Perubahan'}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,643 @@
+'use client';
+
+import React, { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { Volume2, Zap } from 'lucide-react';
+import { useAppContext } from '@/components/providers/AppContext';
+import { useToast } from '@/components/providers/ToastProvider';
+import { ConfirmModal } from '@/components/ui/ConfirmModal';
+import { WordBankTray } from '@/components/review/WordBankTray';
+import { FeedbackBox } from '@/components/review/FeedbackBox';
+import { playSoundFx, speakBrowser } from '@/lib/audio-fx';
+import { normText, shuffleArray } from '@/lib/sm2';
+import type { ReviewQuestion } from '@/types/database';
+
+interface SummaryStats {
+  targetLang: string;
+  totalWords: number;
+  dueToday: number;
+  mature: number;
+  reviewsToday: number;
+  streak: number;
+}
+
+type ViewPhase = 'home' | 'loading' | 'session' | 'done';
+
+export default function ReviewPage() {
+  const { profile, setStreak } = useAppContext();
+  const { toast } = useToast();
+
+  const [phase, setPhase] = useState<ViewPhase>('home');
+  const [summary, setSummary] = useState<SummaryStats | null>(null);
+  const [loadingSummary, setLoadingSummary] = useState(true);
+
+  const [queue, setQueue] = useState<ReviewQuestion[]>([]);
+  const [index, setIndex] = useState(0);
+  const [correctCount, setCorrectCount] = useState(0);
+  const [wrongCount, setWrongCount] = useState(0);
+
+  const [answered, setAnswered] = useState(false);
+  const [isCorrect, setIsCorrect] = useState(false);
+  const [feedbackMsg, setFeedbackMsg] = useState('');
+  const [selectedOptionIdx, setSelectedOptionIdx] = useState<number | null>(null);
+  const [typedInput, setTypedInput] = useState('');
+  const [checking, setChecking] = useState(false);
+  const [quitModalOpen, setQuitModalOpen] = useState(false);
+
+  const loadSummary = useCallback(async () => {
+    setLoadingSummary(true);
+    try {
+      const res = await fetch('/api/review/session?summary=1', {
+        cache: 'no-store',
+      });
+      if (res.ok) {
+        const data = (await res.json()) as SummaryStats;
+        setSummary(data);
+        setStreak(data.streak);
+      }
+    } catch {
+      toast('Gagal memuat jadwal review.');
+    } finally {
+      setLoadingSummary(false);
+    }
+  }, [setStreak, toast]);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/review/session?summary=1', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: SummaryStats | null) => {
+        if (!active || !data) return;
+        setSummary(data);
+        setStreak(data.streak);
+      })
+      .catch(() => {
+        if (active) toast('Gagal memuat jadwal review.');
+      })
+      .finally(() => {
+        if (active) setLoadingSummary(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [profile.target_lang, setStreak, toast]);
+
+  const currentQuestion = queue[index] || null;
+
+  useEffect(() => {
+    if (phase === 'session' && currentQuestion?.type === 'listen' && !answered) {
+      const t = window.setTimeout(() => {
+        speakBrowser(
+          currentQuestion.audio || currentQuestion.word,
+          profile.target_lang
+        );
+      }, 300);
+      return () => window.clearTimeout(t);
+    }
+  }, [phase, currentQuestion, answered, profile.target_lang]);
+
+  const startSession = async (mode: 'due' | 'practice') => {
+    setPhase('loading');
+    try {
+      const res = await fetch(`/api/review/session?mode=${mode}&limit=15`, {
+        cache: 'no-store',
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast(data.error || 'Gagal memuat sesi review');
+        setPhase('home');
+        return;
+      }
+
+      const qs = (data.questions || []) as ReviewQuestion[];
+      if (!qs.length) {
+        toast(
+          mode === 'due'
+            ? 'Tidak ada kata yang perlu direview hari ini 🎉'
+            : 'Belum ada kosakata untuk dilatih.'
+        );
+        setPhase('home');
+        return;
+      }
+
+      if (data.aiError) {
+        toast('Mode bank lokal aktif (AI sedang sibuk)', 3500);
+      }
+
+      setQueue(qs);
+      setIndex(0);
+      setCorrectCount(0);
+      setWrongCount(0);
+      setAnswered(false);
+      setSelectedOptionIdx(null);
+      setTypedInput('');
+      setPhase('session');
+    } catch {
+      toast('Gagal memulai sesi review');
+      setPhase('home');
+    }
+  };
+
+  const lockFeedback = (q: ReviewQuestion, ok: boolean, msg: string) => {
+    setAnswered(true);
+    setIsCorrect(ok);
+    setFeedbackMsg(msg);
+    if (!q.retry) {
+      if (ok) setCorrectCount((c) => c + 1);
+      else setWrongCount((w) => w + 1);
+    }
+    playSoundFx(ok ? 'correct' : 'wrong');
+    if (q.type !== 'listen') {
+      speakBrowser(q.word, profile.target_lang);
+    }
+  };
+
+  const handleOptionSelect = (optIdx: number) => {
+    if (!currentQuestion || answered) return;
+    setSelectedOptionIdx(optIdx);
+    const chosen = currentQuestion.options[optIdx];
+    const ok = chosen === currentQuestion.answer;
+    lockFeedback(
+      currentQuestion,
+      ok,
+      ok ? 'Benar sekali! 🎉' : `Jawaban tepat: ${currentQuestion.answer}`
+    );
+  };
+
+  const handleCheckFreeAnswer = async (val: string) => {
+    if (!currentQuestion || answered || !val.trim()) return;
+    setChecking(true);
+
+    const nVal = normText(val);
+    const nAns = normText(currentQuestion.answer);
+
+    if (nVal === nAns) {
+      setChecking(false);
+      lockFeedback(currentQuestion, true, 'Luar biasa! Benar sekali 🎉');
+      return;
+    }
+
+    try {
+      const res = await fetch('/api/review/grade', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'check',
+          question: currentQuestion,
+          userAnswer: val,
+        }),
+      });
+      const data = await res.json();
+      lockFeedback(
+        currentQuestion,
+        Boolean(data.correct),
+        data.feedback ||
+          (data.correct ? 'Benar!' : `Jawaban tepat: ${currentQuestion.answer}`)
+      );
+    } catch {
+      lockFeedback(
+        currentQuestion,
+        false,
+        `Jawaban tepat: ${currentQuestion.answer}`
+      );
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const handleGrade = (grade: 0 | 1 | 3 | 4 | 5) => {
+    if (!currentQuestion) return;
+
+    if (!currentQuestion.retry && grade !== 0) {
+      // Save SM-2 update asynchronously so UX feels instantaneous
+      fetch('/api/review/grade', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'submit',
+          cardId: currentQuestion.id,
+          grade,
+          questionType: currentQuestion.type,
+          isCorrect,
+        }),
+      }).catch(() => toast('Gagal menyimpan progres SM-2'));
+
+      if (!isCorrect) {
+        const retryCard: ReviewQuestion = {
+          ...currentQuestion,
+          retry: true,
+          options: currentQuestion.options.length
+            ? shuffleArray(currentQuestion.options)
+            : [],
+        };
+        setQueue((prev) => [...prev, retryCard]);
+      }
+    }
+
+    const nextIdx = index + 1;
+    const totalLen =
+      !currentQuestion.retry && !isCorrect ? queue.length + 1 : queue.length;
+
+    if (nextIdx >= totalLen) {
+      playSoundFx('complete');
+      setPhase('done');
+    } else {
+      setIndex(nextIdx);
+      setAnswered(false);
+      setSelectedOptionIdx(null);
+      setTypedInput('');
+      setFeedbackMsg('');
+    }
+  };
+
+  const getQuestionTitle = (q: ReviewQuestion) => {
+    const t = profile.target_lang;
+    const map: Record<string, string> = {
+      mc_meaning: 'Apa arti kata ini?',
+      mc_reverse: `Pilih kata ${t} yang tepat`,
+      assemble: `🧩 Susun balok kata dalam ${t}`,
+      listen: '🔊 Dengarkan & susun kalimatnya',
+      cloze: '✏️ Lengkapi kalimat rumpang ini',
+      translate: `✍️ Terjemahkan ke ${t}`,
+      type_word: `Ketik kata dalam ${t}`,
+    };
+    return map[q.type] || 'Soal Review';
+  };
+
+  if (phase === 'loading') {
+    return (
+      <div className="duo-card p-10 text-center animate-fade-in">
+        <div className="mx-auto mb-4 h-9 w-9 animate-spin rounded-full border-4 border-duo-line border-t-duo-green" />
+        <h2 className="text-lg font-black">Menyiapkan Sesi Review...</h2>
+        <p className="mt-1 text-sm text-duo-muted">
+          Mengecek Bank Soal cache &amp; menyiapkan latihan adaptif SM-2 untuk{' '}
+          <b>{profile.target_lang}</b>.
+        </p>
+      </div>
+    );
+  }
+
+  if (phase === 'done') {
+    const total = correctCount + wrongCount;
+    const pct = total ? Math.round((correctCount / total) * 100) : 100;
+
+    return (
+      <div className="duo-card p-8 text-center animate-fade-in">
+        <div className="text-6xl">🎉</div>
+        <h1 className="mt-3 text-2xl font-black text-duo-text">
+          Sesi Review Selesai!
+        </h1>
+        <p className="mt-3 text-base leading-relaxed text-duo-muted">
+          <b className="text-duo-text">{total} kata</b> telah kamu review!
+          <br />✅ <b className="text-duo-green">{correctCount} benar</b> · ❌{' '}
+          <b className="text-duo-red">{wrongCount} perlu diulang</b>
+          <br />
+          Akurasi sesi ini:{' '}
+          <b className="text-duo-blue">{pct}%</b>
+        </p>
+
+        <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-center">
+          <button
+            type="button"
+            onClick={() => {
+              setPhase('home');
+              void loadSummary();
+            }}
+            className="duo-btn duo-btn-primary sm:min-w-[200px]"
+          >
+            Kembali ke Beranda
+          </button>
+          <button
+            type="button"
+            onClick={() => void startSession('practice')}
+            className="duo-btn duo-btn-blue sm:min-w-[200px]"
+          >
+            ⚡ Latihan Lagi
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (phase === 'session' && currentQuestion) {
+    const pct = Math.round((index / Math.max(1, queue.length)) * 100);
+
+    return (
+      <div className="space-y-4 animate-fade-in">
+        {/* Progress Bar */}
+        <div className="flex items-center gap-3">
+          <div className="h-3 flex-1 overflow-hidden rounded-full bg-duo-line">
+            <div
+              className="h-full rounded-full bg-duo-green transition-all duration-300"
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+          <span className="text-xs font-extrabold text-duo-muted">
+            {index + 1} / {queue.length}
+          </span>
+        </div>
+
+        {/* Question Card */}
+        <div key={`${currentQuestion.id}-${index}`} className="duo-card p-5 sm:p-6">
+          <div className="mb-3 flex flex-wrap items-center gap-2 text-xs font-extrabold tracking-wider text-duo-muted uppercase">
+            <span>{getQuestionTitle(currentQuestion)}</span>
+            {currentQuestion.practice && (
+              <span className="rounded-md bg-duo-blue px-2 py-0.5 text-[10px] text-white normal-case">
+                ⚡ Latihan Bebas
+              </span>
+            )}
+            {currentQuestion.cached ? (
+              <span className="rounded-md border border-duo-green/50 bg-duo-green/12 px-2 py-0.5 text-[10px] text-duo-green normal-case">
+                ⚡ Bank Soal
+              </span>
+            ) : currentQuestion.ai ? (
+              <span className="rounded-md border border-duo-blue/40 bg-duo-blue/15 px-2 py-0.5 text-[10px] text-duo-blue normal-case">
+                ✨ AI
+              </span>
+            ) : null}
+            {currentQuestion.retry && (
+              <span className="rounded-md bg-duo-yellow/20 px-2 py-0.5 text-[10px] text-duo-yellow normal-case">
+                🔁 Pengulangan
+              </span>
+            )}
+          </div>
+
+          {/* Prompt Display */}
+          {currentQuestion.type === 'mc_meaning' && (
+            <div className="my-3 flex flex-wrap items-center gap-3">
+              <span className="text-2xl font-black text-duo-text sm:text-3xl">
+                {currentQuestion.prompt}
+              </span>
+              {currentQuestion.ipa_phonetics && (
+                <span className="rounded-lg bg-duo-bg px-2.5 py-1 font-mono text-sm text-duo-blue">
+                  {currentQuestion.ipa_phonetics}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() =>
+                  speakBrowser(currentQuestion.word, profile.target_lang)
+                }
+                className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-duo-blue text-white transition active:scale-95"
+                title="Dengar pelafalan"
+              >
+                <Volume2 className="h-5 w-5" />
+              </button>
+            </div>
+          )}
+
+          {(currentQuestion.type === 'mc_reverse' ||
+            currentQuestion.type === 'type_word') && (
+            <div className="my-3 text-2xl font-black text-duo-text">
+              {currentQuestion.prompt}
+            </div>
+          )}
+
+          {currentQuestion.type === 'listen' && (
+            <div className="my-5 text-center">
+              <button
+                type="button"
+                onClick={() =>
+                  speakBrowser(
+                    currentQuestion.audio || currentQuestion.word,
+                    profile.target_lang
+                  )
+                }
+                className="mx-auto inline-flex h-20 w-28 items-center justify-center rounded-2xl bg-duo-blue text-white shadow-lg transition hover:brightness-110 active:scale-95"
+              >
+                <Volume2 className="h-10 w-10" />
+              </button>
+              <div className="mt-2 text-xs font-bold text-duo-muted">
+                Ketuk tombol speaker untuk mendengarkan ulang
+              </div>
+            </div>
+          )}
+
+          {currentQuestion.type === 'cloze' && (
+            <div className="my-3 space-y-2">
+              <div className="text-xl font-bold leading-relaxed text-duo-text">
+                {currentQuestion.sentence.split('___').map((part, i, arr) => (
+                  <React.Fragment key={i}>
+                    {part}
+                    {i < arr.length - 1 && (
+                      <span className="mx-1 inline-block min-w-[72px] border-b-4 border-duo-yellow text-center text-duo-yellow">
+                        &nbsp;
+                      </span>
+                    )}
+                  </React.Fragment>
+                ))}
+              </div>
+              {currentQuestion.hint && (
+                <div className="text-sm text-duo-muted">
+                  💡 {currentQuestion.hint}
+                </div>
+              )}
+            </div>
+          )}
+
+          {(currentQuestion.type === 'translate' ||
+            currentQuestion.type === 'assemble') && (
+            <div className="my-3 text-xl font-bold leading-relaxed text-duo-text">
+              {currentQuestion.prompt}
+            </div>
+          )}
+
+          {/* Answer Input Widget */}
+          {currentQuestion.tokens.length > 0 ? (
+            <WordBankTray
+              tokens={currentQuestion.tokens}
+              targetLang={profile.target_lang}
+              disabled={answered}
+              submitting={checking}
+              onSubmit={handleCheckFreeAnswer}
+            />
+          ) : currentQuestion.options.length > 0 ? (
+            <div className="mt-4 space-y-2.5">
+              {currentQuestion.options.map((opt, idx) => {
+                const isRightOpt = answered && opt === currentQuestion.answer;
+                const isWrongPick =
+                  answered && selectedOptionIdx === idx && !isRightOpt;
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    disabled={answered}
+                    onClick={() => handleOptionSelect(idx)}
+                    className={`block w-full rounded-xl border-2 px-4 py-3 text-left text-base font-bold transition ${
+                      isRightOpt
+                        ? 'border-duo-green bg-duo-green/15 text-duo-text'
+                        : isWrongPick
+                          ? 'border-duo-red bg-duo-red/15 text-duo-text'
+                          : 'border-duo-line bg-duo-bg text-duo-text hover:border-duo-blue/60 active:bg-duo-card-sub'
+                    }`}
+                  >
+                    {opt}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleCheckFreeAnswer(typedInput);
+              }}
+              className="mt-4 space-y-3"
+            >
+              {currentQuestion.type === 'translate' ? (
+                <textarea
+                  rows={3}
+                  disabled={answered || checking}
+                  value={typedInput}
+                  onChange={(e) => setTypedInput(e.target.value)}
+                  placeholder="Ketik terjemahan..."
+                  className="duo-input min-h-[84px]"
+                  autoFocus
+                />
+              ) : (
+                <input
+                  type="text"
+                  disabled={answered || checking}
+                  value={typedInput}
+                  onChange={(e) => setTypedInput(e.target.value)}
+                  placeholder="Ketik jawaban..."
+                  autoComplete="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  className="duo-input"
+                  autoFocus
+                />
+              )}
+              {!answered && (
+                <button
+                  type="submit"
+                  disabled={!typedInput.trim() || checking}
+                  className="duo-btn duo-btn-primary w-full"
+                >
+                  {checking ? 'Mengecek...' : 'Periksa Jawaban'}
+                </button>
+              )}
+            </form>
+          )}
+
+          {/* Feedback & SM-2 Rating */}
+          {answered && (
+            <FeedbackBox
+              question={currentQuestion}
+              isCorrect={isCorrect}
+              message={feedbackMsg}
+              targetLang={profile.target_lang}
+              onGrade={handleGrade}
+            />
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setQuitModalOpen(true)}
+          className="duo-btn duo-btn-ghost w-full"
+        >
+          Keluar dari Sesi
+        </button>
+
+        <ConfirmModal
+          open={quitModalOpen}
+          icon="🛑"
+          title="Keluar dari Sesi?"
+          description="Jawaban yang sudah kamu nilai tetap tersimpan aman di Supabase."
+          confirmLabel="Keluar Sesi"
+          variant="red"
+          onConfirm={() => {
+            setQuitModalOpen(false);
+            setPhase('home');
+            void loadSummary();
+          }}
+          onCancel={() => setQuitModalOpen(false)}
+        />
+      </div>
+    );
+  }
+
+  // HOME SCREEN
+  const dueToday = summary?.dueToday ?? 0;
+  const totalWords = summary?.totalWords ?? 0;
+
+  return (
+    <div className="space-y-4 animate-fade-in">
+      <div className="duo-card p-6 text-center sm:p-8">
+        <div className="inline-flex items-center gap-2 rounded-full border border-duo-blue/35 bg-duo-blue/12 px-3 py-1 text-xs font-extrabold text-duo-blue">
+          <span>Bahasa Aktif: {profile.target_lang}</span>
+          <span>·</span>
+          <span>CEFR {profile.cefr_level}</span>
+        </div>
+
+        <div className="mt-4 text-xs font-extrabold tracking-widest text-duo-muted uppercase">
+          KATA PERLU DIREVIEW HARI INI
+        </div>
+
+        <div className="my-2 text-6xl font-black text-duo-green tabular-nums">
+          {loadingSummary ? '–' : dueToday}
+        </div>
+
+        <p className="mx-auto max-w-md text-sm text-duo-muted">
+          {loadingSummary
+            ? 'Memuat jadwal belajarmu...'
+            : totalWords === 0
+              ? `Belum ada kosakata untuk ${profile.target_lang}. Tambahkan kata baru, import CSV V1, atau mulai dari Ruang Belajar!`
+              : dueToday === 0
+                ? 'Review harian selesai! Kamu bisa lanjut latihan bebas kapan saja di bawah.'
+                : `Total ${totalWords} kata · ${summary?.mature ?? 0} hafal kuat · ${summary?.reviewsToday ?? 0} direview hari ini`}
+        </p>
+
+        <div className="mx-auto mt-6 flex max-w-md flex-col gap-3">
+          <button
+            type="button"
+            disabled={loadingSummary || dueToday === 0}
+            onClick={() => void startSession('due')}
+            className="duo-btn duo-btn-primary w-full"
+          >
+            Mulai Sesi Review ({dueToday})
+          </button>
+
+          <button
+            type="button"
+            disabled={loadingSummary || totalWords === 0}
+            onClick={() => void startSession('practice')}
+            className="duo-btn duo-btn-ghost w-full"
+          >
+            <Zap className="h-4 w-4 text-duo-yellow" />
+            Latihan Bebas {totalWords > 0 ? `(${totalWords} Kata)` : '(Kapan Saja)'}
+          </button>
+        </div>
+
+        {totalWords === 0 && !loadingSummary && (
+          <div className="mt-5 flex flex-wrap justify-center gap-2.5">
+            <Link href="/vocab" className="duo-btn duo-btn-blue text-xs">
+              📚 Tambah / Import CSV V1
+            </Link>
+            <Link href="/learn" className="duo-btn duo-btn-yellow text-xs">
+              🎓 Mulai Kelas Terarah
+            </Link>
+          </div>
+        )}
+      </div>
+
+      <div className="duo-card p-5 sm:p-6">
+        <h2 className="text-base font-black text-duo-text">
+          🧠 Sistem Belajar Sains (SM-2 Spaced Repetition)
+        </h2>
+        <ul className="mt-2.5 space-y-1.5 text-sm leading-relaxed text-duo-muted">
+          <li>
+            • Jawab benar → interval hari bertambah otomatis (1 → 3 → 8 → 20 hari …).
+          </li>
+          <li>
+            • Jawab salah → kata diulang di akhir sesi dan dijadwalkan lagi besok.
+          </li>
+          <li>
+            • Soal tersimpan otomatis di <b>Bank Soal Cache</b> agar hemat kuota AI dan loading secepat kilat.
+          </li>
+        </ul>
+      </div>
+    </div>
+  );
+}

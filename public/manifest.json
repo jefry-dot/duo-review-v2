@@ -1,0 +1,31 @@
+{
+  "name": "Duo-Review V2 — Belajar Bahasa & TOEFL AI",
+  "short_name": "Duo-Review",
+  "description": "Aplikasi belajar bahasa modern dengan SM-2 Spaced Repetition, 4-Step Guided Study, TOEFL ITP/iBT Command Center, Speaking Studio, dan Live Voice AI Tutor.",
+  "start_url": "/review",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#131f24",
+  "theme_color": "#131f24",
+  "lang": "id",
+  "categories": ["education", "productivity"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

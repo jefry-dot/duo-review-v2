@@ -1,0 +1,174 @@
+import { NextResponse } from 'next/server';
+import { getAuthenticatedContext } from '@/lib/supabase/server';
+import {
+  generateMultimodalAudioJson,
+  transcribeAudioVerbatim,
+} from '@/lib/ai/router';
+import { buildSpeakingEvalPrompt } from '@/lib/ai/prompts';
+import { LANGS_VOICE } from '@/types/database';
+
+interface SpeakingEvalResponse {
+  transcript: string;
+  overallScore: number;
+  toeflSpeakingScore: number;
+  pronunciationScore: number;
+  fluencyScore: number;
+  grammarScore: number;
+  fillerWords: string[];
+  pronunciationIssues: Array<{
+    word: string;
+    heardAs: string;
+    correctIpa: string;
+    tip: string;
+  }>;
+  grammarCorrections: Array<{
+    spoken: string;
+    natural: string;
+    reason: string;
+  }>;
+  nativeVersion: string;
+  coachSummary: string;
+}
+
+export async function POST(request: Request) {
+  const { supabase, user, profile, isConfigured } = await getAuthenticatedContext();
+  if (!isConfigured || !user || !profile) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  let audioBase64 = '';
+  let mimeType = 'audio/webm';
+  let mode: 'shadowing' | 'toefl_speaking' | 'free' = 'toefl_speaking';
+  let promptText = '';
+  let targetSentence = '';
+  let topicTag = '';
+  let durationSeconds = 0;
+
+  const contentType = request.headers.get('content-type') || '';
+  if (contentType.includes('multipart/form-data')) {
+    const formData = await request.formData();
+    const audioFile = formData.get('audio');
+    if (!(audioFile instanceof Blob) || audioFile.size === 0) {
+      return NextResponse.json(
+        { error: 'Rekaman suara kosong. Pastikan mikrofon aktif dan coba lagi.' },
+        { status: 400 }
+      );
+    }
+    if (audioFile.size > 12 * 1024 * 1024) {
+      return NextResponse.json(
+        { error: 'Ukuran rekaman terlalu besar (maks 12 MB).' },
+        { status: 400 }
+      );
+    }
+
+    const buf = Buffer.from(await audioFile.arrayBuffer());
+    audioBase64 = buf.toString('base64');
+    mimeType = audioFile.type || 'audio/webm';
+    const rawMode = String(formData.get('mode') || 'toefl_speaking');
+    mode =
+      rawMode === 'shadowing' || rawMode === 'free'
+        ? rawMode
+        : 'toefl_speaking';
+    promptText = String(formData.get('promptText') || '');
+    targetSentence = String(formData.get('targetSentence') || '');
+    topicTag = String(formData.get('topicTag') || mode);
+    durationSeconds = Math.max(0, Math.round(Number(formData.get('durationSeconds')) || 0));
+  } else {
+    try {
+      const body = (await request.json()) as Record<string, unknown>;
+      audioBase64 = String(body.audioBase64 || '');
+      mimeType = String(body.mimeType || 'audio/webm');
+      const rawMode = String(body.mode || 'toefl_speaking');
+      mode =
+        rawMode === 'shadowing' || rawMode === 'free'
+          ? rawMode
+          : 'toefl_speaking';
+      promptText = String(body.promptText || '');
+      targetSentence = String(body.targetSentence || '');
+      topicTag = String(body.topicTag || mode);
+      durationSeconds = Math.max(0, Math.round(Number(body.durationSeconds) || 0));
+    } catch {
+      return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
+    }
+  }
+
+  if (!audioBase64) {
+    return NextResponse.json(
+      { error: 'Data audio tidak ditemukan.' },
+      { status: 400 }
+    );
+  }
+
+  try {
+    // Step 1: Verbatim transcription via gemini-3.5-transcribe (captures um/uh/disfluencies)
+    const langCode = LANGS_VOICE[profile.target_lang] || 'en-US';
+    const verbatimTranscript = await transcribeAudioVerbatim(
+      audioBase64,
+      mimeType,
+      langCode
+    );
+
+    // Step 2: Multimodal pronunciation, fluency & grammar evaluation via gemini-3.8-flash
+    const evalPrompt = buildSpeakingEvalPrompt({
+      mode,
+      promptText: promptText || 'Speak clearly and naturally.',
+      targetSentence: targetSentence || undefined,
+      verbatimTranscript: verbatimTranscript || undefined,
+      targetLang: profile.target_lang,
+      cefrLevel: profile.cefr_level,
+    });
+
+    const evaluation = await generateMultimodalAudioJson<SpeakingEvalResponse>(
+      evalPrompt,
+      audioBase64,
+      mimeType
+    );
+
+    const overall = Math.max(
+      0,
+      Math.min(100, Math.round(Number(evaluation.overallScore) || 70))
+    );
+    const toeflScore = Math.max(
+      0,
+      Math.min(30, Math.round(Number(evaluation.toeflSpeakingScore) || Math.round(overall * 0.3)))
+    );
+
+    await supabase.from('toefl_attempts').insert({
+      user_id: user.id,
+      target_lang: profile.target_lang,
+      section: mode === 'shadowing' ? 'shadowing' : 'speaking',
+      topic_tag: topicTag.slice(0, 100),
+      total_questions: 1,
+      correct_count: overall >= 70 ? 1 : 0,
+      score_percent: overall,
+      estimated_score: toeflScore,
+      time_spent_seconds: durationSeconds,
+      ai_feedback_json: {
+        pronunciationScore: evaluation.pronunciationScore,
+        fluencyScore: evaluation.fluencyScore,
+        grammarScore: evaluation.grammarScore,
+        fillerWords: evaluation.fillerWords,
+      },
+    });
+
+    return NextResponse.json({
+      verbatimTranscript: verbatimTranscript || evaluation.transcript || '',
+      evaluation: {
+        ...evaluation,
+        overallScore: overall,
+        toeflSpeakingScore: toeflScore,
+        transcript: evaluation.transcript || verbatimTranscript || '',
+      },
+    });
+  } catch (err) {
+    return NextResponse.json(
+      {
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Gagal mengevaluasi rekaman suara.',
+      },
+      { status: 503 }
+    );
+  }
+}

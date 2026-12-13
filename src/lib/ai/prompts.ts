@@ -1,0 +1,390 @@
+import type { QuestionType } from '@/types/database';
+
+export function buildEnrichWordsPrompt(
+  items: Array<{ word: string; meaning?: string }>,
+  targetLang: string,
+  nativeLang: string
+): string {
+  const isRussian = targetLang.toLowerCase().includes('russian');
+  const isEnglish = targetLang.toLowerCase().includes('english');
+
+  const wordRule = isRussian
+    ? `- "word": the word in Russian Cyrillic script (if learner typed Latin transliteration, convert it to proper Cyrillic)`
+    : `- "word": the word exactly as given (fix minor obvious casing/typos)`;
+
+  const ipaRule = isEnglish
+    ? `- "ipa": accurate US English IPA phonetics with primary stress mark, e.g. "/ɪnˈev.ɪ.tə.bəl/"`
+    : isRussian
+      ? `- "ipa": readable stress/phonetic guide for Indonesian speakers, e.g. "[pri-VYET]"`
+      : `- "ipa": phonetic reading / IPA guide`;
+
+  const notesRule = isRussian
+    ? `- "notes": pronunciation in brackets + part of speech (e.g. "[privyet] • Kata sapaan")`
+    : isEnglish
+      ? `- "notes": TOEFL synonym(s) + part of speech (e.g. "Sinonim TOEFL: unavoidable, certain • Adj")`
+      : `- "notes": short part of speech + usage tip in ${nativeLang}`;
+
+  return `You help a ${nativeLang}-speaking learner studying ${targetLang}.
+For EACH item return an object with:
+${wordRule}
+- "meaning": concise ${nativeLang} meaning (if a meaning is already provided, keep/polish it)
+${ipaRule}
+- "example": one short, natural ${targetLang} sentence (max 12 words) using the word
+- "exampleTranslation": ${nativeLang} translation of that example
+${notesRule}
+
+Items:
+${JSON.stringify(items.map((i) => ({ word: i.word, meaning: i.meaning || '' })))}
+
+Return strict JSON: {"items":[{"word":"","meaning":"","ipa":"","example":"","exampleTranslation":"","notes":""}]} in the SAME order.`;
+}
+
+export function buildReviewQuestionsPrompt(
+  cards: Array<{
+    id: string;
+    word: string;
+    meaning: string;
+    example: string;
+    type: QuestionType;
+  }>,
+  targetLang: string,
+  nativeLang: string
+): string {
+  return `You are an expert ${targetLang} teacher creating spaced-repetition review questions for a ${nativeLang}-speaking learner.
+
+Create exactly ONE question for EACH item, using the item's "type". Write meanings, hints and explanations in ${nativeLang}.
+Use FRESH natural sentences (seed: ${Date.now()}). Keep sentences concise (max ~12 words).
+
+Question types:
+- "assemble": Duolingo-style word bank. "prompt" = kalimat pendek dalam ${nativeLang}. "answer" = kalimat terjemahan dalam ${targetLang}. "tokens" = array kata-kata jawaban PLUS 2-4 kata pengecoh (distractors) dalam ${targetLang}.
+- "translate": Translate sentence. "prompt" = kalimat pendek dalam ${nativeLang}. "answer" = kalimat terjemahan dalam ${targetLang}. "tokens" = array kata-kata jawaban + 2-3 kata pengecoh.
+- "listen": Listen & assemble sentence. "audio" = kalimat pendek dalam ${targetLang}. "prompt" = "Dengarkan audio dan susun kalimatnya". "answer" = teks yang diucapkan. "tokens" = array kata-kata jawaban + 2-3 kata pengecoh.
+- "cloze": "sentence" = kalimat ${targetLang} dengan kata target diganti "___". "hint" = terjemahan ${nativeLang}. "answer" = kata yang tepat. "options" = [].
+- "mc_meaning": "prompt" = kata ${targetLang}. "options" = 4 arti ${nativeLang} (1 benar + 3 pengecoh). "answer" = opsi yang benar.
+
+Every question also needs "explanation": 1-2 short clear sentences in ${nativeLang} (usage tip or nuance).
+
+Items:
+${JSON.stringify(cards)}
+
+Return strict JSON: {"questions":[{"id":"","type":"","prompt":"","audio":"","sentence":"","hint":"","options":[],"tokens":[],"answer":"","explanation":""}]}`;
+}
+
+export function buildGradeAnswerPrompt(params: {
+  type: string;
+  prompt: string;
+  sentence: string;
+  hint: string;
+  word: string;
+  answer: string;
+  userAnswer: string;
+  targetLang: string;
+  nativeLang: string;
+}): string {
+  return `You grade answers of a ${params.nativeLang}-speaking learner of ${params.targetLang}.
+Question type: ${params.type}
+Question: ${params.type === 'cloze' ? `${params.sentence} (artinya: ${params.hint || ''})` : params.prompt}
+Target word: ${params.word}
+Reference answer: ${params.answer}
+Learner answer: ${params.userAnswer}
+
+Accept the answer if the meaning is correct, uses the target word (valid grammatical form or true synonym for cloze), and grammar is acceptable. Ignore minor capitalization, punctuation, or 1 small typo.
+Return strict JSON: {"correct":true,"feedback":"1-2 short sentences in ${params.nativeLang}; if wrong or imperfect, show the corrected version"}`;
+}
+
+export function buildGuidedLessonPrompt(params: {
+  topic: string;
+  targetLang: string;
+  nativeLang: string;
+  cefrLevel: string;
+  toeflTrack: string;
+  existingWords: string[];
+  presetItems?: Array<{
+    word: string;
+    meaning: string;
+    ipa?: string;
+    notes?: string;
+    example?: string;
+    exampleTranslation?: string;
+  }> | null;
+}): string {
+  const isRussian = params.targetLang.toLowerCase().includes('russian');
+  const isEnglish = params.targetLang.toLowerCase().includes('english');
+
+  let langSpecificRule =
+    '- Untuk setiap item materi, sertakan "ipa" (cara baca) dan "notes" berisi catatan tata bahasa singkat atau kelas kata.';
+  if (isRussian) {
+    langSpecificRule =
+      '- Wajib tulis "word" dan "example" dalam aksara Cyrillic Rusia, "ipa" berisi [cara baca Latin untuk orang Indonesia], dan "notes" berisi cara baca + kelas kata (contoh: "[privyet] • Kata sapaan").';
+  } else if (isEnglish) {
+    langSpecificRule = `- Konteks persiapan TOEFL ${params.toeflTrack} (Level ${params.cefrLevel}): "ipa" WAJIB berisi fonetik IPA US English (misal "/ɪnˈev.ɪ.tə.bəl/"), dan "notes" WAJIB berisi Sinonim TOEFL atau Rumus/Pola Grammar TOEFL.`;
+  }
+
+  const presetContext = params.presetItems?.length
+    ? `Gunakan daftar kata/materi inti berikut sebagai isi "items" (lengkapi "ipa" dan tambahkan "tip" penjelasan di tiap item): ${JSON.stringify(params.presetItems)}`
+    : `Buat 5 item kosakata/pola kalimat inti yang paling penting untuk topik "${params.topic}" (hindari duplikasi kata yang sudah ada: [${params.existingWords.slice(-60).join(', ')}]).`;
+
+  return `Kamu adalah Guru Privat & Coach AI terbaik untuk pembelajar Indonesia (level ${params.cefrLevel}) yang sedang belajar ${params.targetLang}.
+User memilih topik: "${params.topic}".
+
+Susun 1 sesi belajar terarah (4-Step Guided Lesson):
+1. "lessonTitle": Judul materi yang jelas dan menarik.
+2. "conceptSummary": Penjelasan konsep dasar materi ini dalam Bahasa Indonesia santai, jelas, dan mudah dipahami (3-4 kalimat: inti materi, kapan dipakai, dan jebakan umum).
+3. "keyFormula": 1 Rumus Kunci / Trik Cepat 5 Detik yang wajib diingat.
+4. "items": 5 slide materi/kosakata inti.
+   ${presetContext}
+   ${langSpecificRule}
+   Setiap item punya: "word", "meaning", "ipa", "notes", "example", "exampleTranslation", "tip".
+5. "quiz": 4 soal latihan pilihan ganda yang 100% MENGUJI materi "conceptSummary", "keyFormula", dan kelima "items" di atas!
+   - Jika English/TOEFL: buat soal bergaya TOEFL (Sentence Completion dengan "_____" atau Error Recognition "[A] ... [B] ... [C] ... [D] ..." atau Closest in Meaning).
+   - Jika Russian/bahasa lain: soal tebak arti, lengkapi "_____", atau terjemahan kalimat.
+   Setiap soal di "quiz" WAJIB punya: "question", "options" (4 string), "answer" (SAMA PERSIS dengan salah satu options), "trick" (pembahasan jelas dalam Bahasa Indonesia).
+
+Return strict JSON:
+{
+  "lessonTitle": "",
+  "conceptSummary": "",
+  "keyFormula": "",
+  "items": [{"word":"","meaning":"","ipa":"","notes":"","example":"","exampleTranslation":"","tip":""}],
+  "quiz": [{"question":"","options":["","","",""],"answer":"","trick":""}]
+}`;
+}
+
+export function buildAdvisorPrompt(params: {
+  targetLang: string;
+  cefrLevel: string;
+  toeflTrack: string;
+  customGoal: string;
+  totalWords: number;
+  dueCount: number;
+  matureCount: number;
+  hardest: string[];
+  recentWords: string[];
+  studiedUnits: string[];
+  weakToeflSections: string[];
+}): string {
+  return `You are a sharp, personal AI study coach for an Indonesian learner studying ${params.targetLang} (CEFR ${params.cefrLevel}, TOEFL Track: ${params.toeflTrack}).
+Learner's stated goal today: "${params.customGoal}"
+
+Real Database Stats:
+- Total words saved: ${params.totalWords}
+- Due for review today: ${params.dueCount}
+- Mastered words: ${params.matureCount}
+- Weakest/most-missed words: [${params.hardest.join('; ') || 'Belum ada'}]
+- Recently added words: [${params.recentWords.join(', ') || 'Belum ada'}]
+- Topics/Units already studied: [${params.studiedUnits.join(', ') || 'Baru mulai'}]
+- Weakest TOEFL/Speaking sections: [${params.weakToeflSections.join(', ') || 'Belum ada riwayat tes'}]
+
+Task:
+1. "diagnosis": Analyze their progress & weak spots in friendly, encouraging Indonesian (2-3 sentences).
+2. "focusTip": 1 concrete actionable trick right now (1-2 sentences).
+3. "recommendations": 3 specific tailored study packages they should learn next, each with "title", "badge", "reason", and "topicPrompt".
+
+Return strict JSON:
+{
+  "diagnosis": "",
+  "focusTip": "",
+  "recommendations": [
+    {"title":"","badge":"","reason":"","topicPrompt":""},
+    {"title":"","badge":"","reason":"","topicPrompt":""},
+    {"title":"","badge":"","reason":"","topicPrompt":""}
+  ]
+}`;
+}
+
+export function buildPlacementTestPrompt(toeflTrack: string): string {
+  return `Create a 10-question adaptive English & TOEFL ${toeflTrack} Placement Test for an Indonesian learner to accurately estimate CEFR level (A1, A2, B1, B2, C1) and starting TOEFL score.
+Order questions progressively from easy (Q1-Q2 A1/A2) -> intermediate (Q3-Q6 B1/B2) -> advanced academic TOEFL (Q7-Q10 B2/C1).
+Mix: 4 Structure ("_____"), 3 Error Recognition ("[A] ... [B] ... [C] ... [D] ..."), and 3 Academic Vocabulary ("Closest in Meaning").
+Seed: ${Date.now()}
+
+Each question MUST have:
+- "id": number 1..10
+- "level": "A1"|"A2"|"B1"|"B2"|"C1"
+- "category": "Structure"|"Error Recognition"|"Academic Vocab"
+- "question": full clear prompt
+- "options": 4 strings
+- "answer": exact string matching one of options
+- "trick": brief explanation in Indonesian
+
+Return strict JSON: {"questions":[{"id":1,"level":"A1","category":"Structure","question":"","options":["","","",""],"answer":"","trick":""}]}`;
+}
+
+export function buildCoachPrompt(params: {
+  targetLang: string;
+  cefrLevel: string;
+  toeflTrack: string;
+  userMessage: string;
+  weakWords: string[];
+  totalWords: number;
+  history: Array<{ role: string; text: string }>;
+}): string {
+  const isRussian = params.targetLang.toLowerCase().includes('russian');
+  const isEnglish = params.targetLang.toLowerCase().includes('english');
+
+  const roleDesc = isRussian
+    ? 'You are "Tutor Rusia AI", a friendly personal Russian tutor for an Indonesian learner.'
+    : isEnglish
+      ? `You are "Coach TOEFL (${params.toeflTrack}) & English AI", a sharp, encouraging personal TOEFL & Speaking coach for an Indonesian learner (CEFR ${params.cefrLevel}).`
+      : `You are a friendly personal ${params.targetLang} AI tutor for an Indonesian learner.`;
+
+  return `${roleDesc}
+Learner's weak words from database: [${params.weakWords.join(', ') || 'None yet'}]
+Total words learned in ${params.targetLang}: ${params.totalWords}
+Recent chat history: ${JSON.stringify(params.history.slice(-8))}
+Learner's message: "${params.userMessage}"
+
+Instructions:
+1. Answer any question, dissect TOEFL/grammar traps, give practical examples, or practice conversation in ${params.targetLang}.
+2. Always provide:
+   - "targetText": a relevant sentence, example, or natural reply in ${params.targetLang} (Cyrillic if Russian; English if English)
+   - "reading": ${isRussian ? 'phonetic guide in brackets for Indonesian speakers, e.g. "[Privyet!]"' : 'IPA phonetics / key TOEFL pattern / synonym note'}
+   - "translation": Indonesian translation of "targetText"
+   - "tip": clear, helpful explanation, TOEFL 5-second trick, or coaching advice in casual Indonesian (2-4 sentences)
+   - "quickReplies": array of 3 short suggested next replies or questions the learner can tap
+
+Return strict JSON: {"targetText":"","reading":"","translation":"","tip":"","quickReplies":["","",""]}`;
+}
+
+export function buildToeflDrillPrompt(params: {
+  section: 'structure' | 'error' | 'vocab' | 'reading' | 'listening';
+  toeflTrack: string;
+  cefrLevel: string;
+  weakWords: string[];
+}): string {
+  const seed = Date.now();
+  const weakList = params.weakWords.slice(0, 10).join(', ');
+
+  if (params.section === 'reading') {
+    return `You are an official TOEFL ${params.toeflTrack} Reading passage & item writer for an Indonesian learner (CEFR ${params.cefrLevel}). Seed: ${seed}.
+Write ONE authentic academic passage (330-430 words, split into 4 clearly numbered paragraphs [1], [2], [3], [4]) on an engaging TOEFL academic topic (e.g. geology, marine biology, ancient architecture, cognitive psychology, environmental science, astronomy).
+Then create 5 authentic TOEFL Reading questions testing:
+1. Main Idea / Primary Purpose
+2. Factual Detail
+3. EXCEPT / Negative Factual
+4. Reference ("The word 'they/it/this' in paragraph [X] refers to...") or Inference
+5. Academic Vocabulary in Context ("The word **...** in paragraph [X] is closest in meaning to...")
+
+Each question needs: "type" ("reading"), "skillTag" ("Main Idea"|"Detail"|"EXCEPT"|"Inference/Reference"|"Vocab"), "question", "options" (4 choices), "answer" (exact option string), "trick" (explanation in clear Indonesian mentioning which paragraph holds the proof), and "vocabToSave" ({"word":"","ipa":"","meaning":"","example":"","notes":""}).
+
+Return strict JSON:
+{
+  "passageTitle": "",
+  "topicTag": "",
+  "paragraphs": ["[1] ...", "[2] ...", "[3] ...", "[4] ..."],
+  "questions": [
+    {"type":"reading","skillTag":"","question":"","options":["","","",""],"answer":"","trick":"","vocabToSave":{"word":"","ipa":"","meaning":"","example":"","notes":""}}
+  ]
+}`;
+  }
+
+  if (params.section === 'listening') {
+    return `You are an official TOEFL ${params.toeflTrack} Listening dialogue writer for an Indonesian learner (CEFR ${params.cefrLevel}). Seed: ${seed}.
+Create ONE realistic campus dialogue between "Man" and "Woman" (6 to 8 natural back-and-forth turns, ~130-180 words total, incorporating 1-2 campus idioms or implied meanings — e.g. library research, course registration, lab assignment, scholarship deadline).
+Then create 4 authentic TOEFL Listening comprehension questions (Gist/Main Topic, Detail, Implied Meaning/Inference, Next Action).
+
+Each dialogue turn MUST have: "speaker" ("Man" or "Woman"), "text" (natural spoken English), "style" (short vocal tone like "curious", "slightly stressed", "helpful and reassuring").
+Each question needs: "type" ("listening"), "skillTag", "question", "options" (4 strings), "answer" (exact option), "trick" (explanation in clear Indonesian referencing what the speaker implied), and "vocabToSave" ({"word":"","ipa":"","meaning":"","example":"","notes":""}).
+
+Return strict JSON:
+{
+  "dialogueTitle": "",
+  "topicTag": "",
+  "context": "1 short Indonesian sentence setting the scene (e.g. Percakapan dua mahasiswa di depan perpustakaan)",
+  "turns": [{"speaker":"Woman","text":"","style":""}],
+  "questions": [
+    {"type":"listening","skillTag":"","question":"","options":["","","",""],"answer":"","trick":"","vocabToSave":{"word":"","ipa":"","meaning":"","example":"","notes":""}}
+  ]
+}`;
+  }
+
+  return `You are an expert TOEFL ${params.toeflTrack} trainer for an Indonesian learner (CEFR ${params.cefrLevel}). Seed: ${seed}.
+Requested drill focus: "${params.section}"
+Learner's weak words (incorporate if natural): [${weakList}]
+
+Create 5 realistic TOEFL questions.
+Formatting rules:
+- If "error" (Written Expression Error Recognition):
+  "question" must show a sentence with 4 bracketed parts labeled [A], [B], [C], [D], e.g. "The box [A] of oranges [B] are [C] on the table [D]."
+  "options" must be 4 strings corresponding to the 4 parts, e.g. ["[A] The box", "[B] of oranges", "[C] are", "[D] on the table"].
+  "answer" must match the exact option string that is GRAMMATICALLY WRONG.
+- If "structure":
+  "question" is a TOEFL academic sentence with "_____" blank. "options" = 4 choices, "answer" = exact correct option.
+- If "vocab":
+  "question" is a short academic sentence with target word in **bold**, asking: "The word **...** is closest in meaning to:"
+  "options" = 4 English synonyms/distractors, "answer" = exact correct option.
+
+For EVERY question include:
+- "skillTag": specific grammar/vocab topic (e.g. "Subject-Verb Agreement", "Inversion", "Connectors", "Parallelism", "Word Form", "Academic Synonym")
+- "trick": "Trik Cepat 5 Detik" & explanation in clear Indonesian
+- "vocabToSave": {"word":"","ipa":"","meaning":"","example":"","notes":""}
+
+Return strict JSON:
+{
+  "topicTag": "",
+  "questions": [
+    {"type":"${params.section}","skillTag":"","question":"","options":["","","",""],"answer":"","trick":"","vocabToSave":{"word":"","ipa":"","meaning":"","example":"","notes":""}}
+  ]
+}`;
+}
+
+export function buildToeflWritingEvalPrompt(params: {
+  promptText: string;
+  essay: string;
+  toeflTrack: string;
+  wordCount: number;
+}): string {
+  return `You are a certified TOEFL ${params.toeflTrack} Writing rater coaching an Indonesian learner.
+Essay Prompt: "${params.promptText}"
+Student's Essay (${params.wordCount} words):
+"""
+${params.essay}
+"""
+
+Evaluate rigorously using official TOEFL Writing rubric (0-5 scale and 0-30 scaled score):
+1. "bandScore": number 0.0 to 5.0 (one decimal, e.g. 3.5)
+2. "scaledScore": integer 0 to 30
+3. "summary": 2-3 sentences of constructive overall feedback in Indonesian
+4. "rubric": {"taskDevelopment": 1-5, "organization": 1-5, "grammarAccuracy": 1-5, "vocabularyRange": 1-5}
+5. "strengths": array of 2-3 strengths in Indonesian
+6. "grammarFixes": array of up to 5 specific fixes: [{"original":"","corrected":"","reason":"explanation in Indonesian"}]
+7. "upgradedVocabulary": array of 3-4 academic word upgrades: [{"basic":"","academic":"","ipa":"","meaning":"Indonesian"}]
+8. "nativeBand5Rewrite": a polished Band-5 native-level rewrite of the student's ideas (~160-220 words) so they can study how a top scorer expresses the exact same arguments.
+
+Return strict JSON matching all fields above.`;
+}
+
+export function buildSpeakingEvalPrompt(params: {
+  mode: 'shadowing' | 'toefl_speaking' | 'free';
+  promptText: string;
+  targetSentence?: string;
+  verbatimTranscript?: string;
+  targetLang: string;
+  cefrLevel: string;
+}): string {
+  return `You are an expert ${params.targetLang} pronunciation coach & TOEFL iBT Speaking rater helping an Indonesian learner (CEFR ${params.cefrLevel}).
+Practice Mode: ${params.mode}
+Prompt / Task: "${params.promptText}"
+${params.targetSentence ? `Target Shadowing Sentence: "${params.targetSentence}"` : ''}
+${params.verbatimTranscript ? `Verbatim ASR Transcript (from Gemini 3.5 Transcribe): "${params.verbatimTranscript}"` : ''}
+
+LISTEN DIRECTLY to the attached user audio carefully! Evaluate actual pronunciation, intonation, word stress, pacing, pauses, filler words ("um", "uh", "like", "you know"), and spontaneous grammar.
+Return strict JSON:
+{
+  "transcript": "exact verbatim transcript of what the learner actually said (including fillers/hesitations)",
+  "overallScore": 0-100,
+  "toeflSpeakingScore": 0-30,
+  "pronunciationScore": 0-100,
+  "fluencyScore": 0-100,
+  "grammarScore": 0-100,
+  "fillerWords": ["um (2x)", "uh (1x)"],
+  "pronunciationIssues": [
+    {"word": "", "heardAs": "", "correctIpa": "/.../", "tip": "practical mouth/tongue/stress tip in Indonesian"}
+  ],
+  "grammarCorrections": [
+    {"spoken": "", "natural": "", "reason": "brief explanation in Indonesian"}
+  ],
+  "nativeVersion": "A natural, fluent native-speaker version of what the learner was trying to say (ready to be spoken aloud by TTS and shadowed!)",
+  "coachSummary": "2-3 encouraging, specific sentences in Indonesian on what sounded great and the #1 thing to improve next."
+}`;
+}
