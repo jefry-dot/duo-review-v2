@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Volume2, Zap } from 'lucide-react';
 import { useAppContext } from '@/components/providers/AppContext';
@@ -10,7 +10,7 @@ import { WordBankTray } from '@/components/review/WordBankTray';
 import { FeedbackBox } from '@/components/review/FeedbackBox';
 import { playSoundFx, speakBrowser } from '@/lib/audio-fx';
 import { normText, shuffleArray } from '@/lib/sm2';
-import type { ReviewQuestion } from '@/types/database';
+import { todayDateString, type ReviewQuestion } from '@/types/database';
 
 interface SummaryStats {
   targetLang: string;
@@ -43,13 +43,19 @@ export default function ReviewPage() {
   const [typedInput, setTypedInput] = useState('');
   const [checking, setChecking] = useState(false);
   const [quitModalOpen, setQuitModalOpen] = useState(false);
+  const pendingGradesRef = useRef<Set<Promise<void>>>(new Set());
 
   const loadSummary = useCallback(async () => {
     setLoadingSummary(true);
     try {
-      const res = await fetch('/api/review/session?summary=1', {
-        cache: 'no-store',
-      });
+      if (pendingGradesRef.current.size > 0) {
+        await Promise.allSettled(Array.from(pendingGradesRef.current));
+      }
+      const today = todayDateString();
+      const res = await fetch(
+        `/api/review/session?summary=1&date=${encodeURIComponent(today)}`,
+        { cache: 'no-store' }
+      );
       if (res.ok) {
         const data = (await res.json()) as SummaryStats;
         setSummary(data);
@@ -64,7 +70,10 @@ export default function ReviewPage() {
 
   useEffect(() => {
     let active = true;
-    fetch('/api/review/session?summary=1', { cache: 'no-store' })
+    const today = todayDateString();
+    fetch(`/api/review/session?summary=1&date=${encodeURIComponent(today)}`, {
+      cache: 'no-store',
+    })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: SummaryStats | null) => {
         if (!active || !data) return;
@@ -99,9 +108,11 @@ export default function ReviewPage() {
   const startSession = async (mode: 'due' | 'practice') => {
     setPhase('loading');
     try {
-      const res = await fetch(`/api/review/session?mode=${mode}&limit=15`, {
-        cache: 'no-store',
-      });
+      const today = todayDateString();
+      const res = await fetch(
+        `/api/review/session?mode=${mode}&limit=15&date=${encodeURIComponent(today)}`,
+        { cache: 'no-store' }
+      );
       const data = await res.json();
       if (!res.ok) {
         toast(data.error || 'Gagal memuat sesi review');
@@ -209,8 +220,8 @@ export default function ReviewPage() {
     if (!currentQuestion) return;
 
     if (!currentQuestion.retry && grade !== 0) {
-      // Save SM-2 update asynchronously so UX feels instantaneous
-      fetch('/api/review/grade', {
+      // Save SM-2 update asynchronously while tracking in-flight requests and checking HTTP status
+      const savePromise = fetch('/api/review/grade', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -219,8 +230,22 @@ export default function ReviewPage() {
           grade,
           questionType: currentQuestion.type,
           isCorrect,
+          date: todayDateString(),
         }),
-      }).catch(() => toast('Gagal menyimpan progres SM-2'));
+      })
+        .then(async (res) => {
+          if (!res.ok) {
+            const d = await res.json().catch(() => ({}));
+            toast(d.error || 'Gagal menyimpan progres SM-2');
+          }
+        })
+        .catch(() => {
+          toast('Gagal menyimpan progres SM-2');
+        })
+        .finally(() => {
+          pendingGradesRef.current.delete(savePromise);
+        });
+      pendingGradesRef.current.add(savePromise);
 
       if (!isCorrect) {
         const retryCard: ReviewQuestion = {
@@ -252,6 +277,9 @@ export default function ReviewPage() {
 
   const getQuestionTitle = (q: ReviewQuestion) => {
     const t = profile.target_lang;
+    if (q.type === 'listen' && q.options.length > 0 && q.tokens.length === 0) {
+      return '🔊 Dengarkan audio & pilih artinya';
+    }
     const map: Record<string, string> = {
       mc_meaning: 'Apa arti kata ini?',
       mc_reverse: `Pilih kata ${t} yang tepat`,
@@ -408,7 +436,11 @@ export default function ReviewPage() {
                 <Volume2 className="h-10 w-10" />
               </button>
               <div className="mt-2 text-xs font-bold text-duo-muted">
-                Ketuk tombol speaker untuk mendengarkan ulang
+                {currentQuestion.options.length > 0 &&
+                currentQuestion.tokens.length === 0 &&
+                currentQuestion.prompt
+                  ? currentQuestion.prompt
+                  : 'Ketuk tombol speaker untuk mendengarkan ulang'}
               </div>
             </div>
           )}

@@ -3,7 +3,7 @@ import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { calculateSM2, levenshteinDistance, normText } from '@/lib/sm2';
 import { generateAiJson, hasAnyAiConfigured } from '@/lib/ai/router';
 import { buildGradeAnswerPrompt } from '@/lib/ai/prompts';
-import { addDaysToDate, todayDateString } from '@/types/database';
+import { addDaysToDate, resolveClientDate } from '@/types/database';
 
 export async function POST(request: Request) {
   const { supabase, user, profile, isConfigured } = await getAuthenticatedContext();
@@ -114,7 +114,7 @@ export async function POST(request: Request) {
   }
 
   const sm2 = calculateSM2(card, grade);
-  const today = todayDateString();
+  const today = resolveClientDate(body.date);
   const nextDue = addDaysToDate(today, sm2.interval);
 
   const [updateRes, logRes] = await Promise.all([

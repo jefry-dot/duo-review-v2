@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Clock } from 'lucide-react';
 
 interface ExamCountdownTimerProps {
@@ -17,22 +17,36 @@ export function ExamCountdownTimer({
   onExpire,
 }: ExamCountdownTimerProps) {
   const [remaining, setRemaining] = useState(totalSeconds);
+  const remainingRef = useRef(totalSeconds);
+  const expiredRef = useRef(false);
+  const onTickRef = useRef(onTickElapsed);
+  const onExpireRef = useRef(onExpire);
+
+  useEffect(() => {
+    onTickRef.current = onTickElapsed;
+  }, [onTickElapsed]);
+
+  useEffect(() => {
+    onExpireRef.current = onExpire;
+  }, [onExpire]);
 
   useEffect(() => {
     if (!running) return;
     const id = window.setInterval(() => {
-      setRemaining((prev) => {
-        const next = Math.max(0, prev - 1);
-        const elapsed = totalSeconds - next;
-        if (onTickElapsed) onTickElapsed(elapsed);
-        if (next === 0 && prev > 0 && onExpire) {
-          onExpire();
-        }
-        return next;
-      });
+      const prev = remainingRef.current;
+      const next = Math.max(0, prev - 1);
+      remainingRef.current = next;
+      setRemaining(next);
+
+      const elapsed = totalSeconds - next;
+      onTickRef.current?.(elapsed);
+      if (next === 0 && !expiredRef.current) {
+        expiredRef.current = true;
+        onExpireRef.current?.();
+      }
     }, 1000);
     return () => window.clearInterval(id);
-  }, [running, totalSeconds, onTickElapsed, onExpire]);
+  }, [running, totalSeconds]);
 
   const mins = Math.floor(remaining / 60);
   const secs = remaining % 60;

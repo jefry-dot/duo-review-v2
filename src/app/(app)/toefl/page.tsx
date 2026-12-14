@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { BookmarkPlus, Check, Sparkles, Timer } from 'lucide-react';
 import { useAppContext } from '@/components/providers/AppContext';
 import { useToast } from '@/components/providers/ToastProvider';
@@ -18,6 +18,7 @@ import { WritingEditor } from '@/components/toefl/WritingEditor';
 import { FormattedToeflPrompt } from '@/lib/format-prompt';
 import { isAnswerMatch } from '@/lib/answer-matcher';
 import { playSoundFx } from '@/lib/audio-fx';
+import { todayDateString } from '@/types/database';
 
 type ToeflTab =
   | 'structure'
@@ -72,6 +73,14 @@ export default function ToeflCommandCenterPage() {
   } | null>(null);
 
   const elapsedRef = useRef(0);
+  const drillAbortRef = useRef<AbortController | null>(null);
+  const drillReqIdRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      drillAbortRef.current?.abort();
+    };
+  }, []);
 
   const activeTabMeta = TABS.find((t) => t.key === tab) || TABS[0];
 
@@ -88,6 +97,7 @@ export default function ToeflCommandCenterPage() {
           targetLang: 'English',
           unit,
           useAI: false,
+          date: todayDateString(),
           items: [
             {
               word: vocab.word,
@@ -99,11 +109,20 @@ export default function ToeflCommandCenterPage() {
           ],
         }),
       });
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        toast(`"${vocab.word}" tersimpan ke SM-2 Review! ✅`);
-        return true;
+        if ((data.added ?? 0) > 0) {
+          toast(`"${vocab.word}" tersimpan ke SM-2 Review! ✅`);
+          return true;
+        }
+        if (Array.isArray(data.skipped) && data.skipped.length > 0) {
+          toast(`"${vocab.word}" sudah ada di daftar SM-2 Review.`);
+          return true;
+        }
+        toast('Kosakata belum memiliki arti untuk disimpan.');
+        return false;
       }
-      toast('Gagal menyimpan kosakata.');
+      toast(data.error || 'Gagal menyimpan kosakata.');
       return false;
     } catch {
       toast('Gagal menghubungi server.');
@@ -113,6 +132,11 @@ export default function ToeflCommandCenterPage() {
 
   const generateDrill = async (targetTab: ToeflTab = tab) => {
     if (targetTab === 'writing') return;
+    drillAbortRef.current?.abort();
+    const controller = new AbortController();
+    drillAbortRef.current = controller;
+    const reqId = ++drillReqIdRef.current;
+
     setLoading(true);
     setDrill(null);
     setAttemptResult(null);
@@ -127,17 +151,24 @@ export default function ToeflCommandCenterPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ section: targetTab }),
+        signal: controller.signal,
       });
       const data = await res.json();
+      if (reqId !== drillReqIdRef.current) return;
       if (!res.ok) {
         toast(data.error || 'Gagal menyusun simulasi TOEFL');
         return;
       }
       setDrill(data as DrillPayload);
-    } catch {
-      toast('Gagal menghubungi server.');
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      if (reqId === drillReqIdRef.current) {
+        toast('Gagal menghubungi server.');
+      }
     } finally {
-      setLoading(false);
+      if (reqId === drillReqIdRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -240,6 +271,9 @@ export default function ToeflCommandCenterPage() {
               key={t.key}
               type="button"
               onClick={() => {
+                drillAbortRef.current?.abort();
+                drillReqIdRef.current += 1;
+                setLoading(false);
                 setTab(t.key);
                 setDrill(null);
                 setAttemptResult(null);

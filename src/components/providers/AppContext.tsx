@@ -37,58 +37,84 @@ export function AppProvider({
   initialTotalSeconds,
   children,
 }: AppProviderProps) {
-  const [profile, setProfile] = useState<UserProfile>(initialProfile);
+  const [localPatch, setLocalPatch] = useState<{
+    base: UserProfile;
+    patch: Partial<UserProfile>;
+  }>({ base: initialProfile, patch: {} });
+  const profile: UserProfile =
+    localPatch.base === initialProfile
+      ? { ...initialProfile, ...localPatch.patch }
+      : initialProfile;
+
   const [streak, setStreak] = useState<number>(initialStreak);
   const [todaySeconds, setTodaySeconds] = useState<number>(initialTodaySeconds);
   const [totalSeconds, setTotalSeconds] = useState<number>(initialTotalSeconds);
 
   const pendingDeltaRef = useRef<number>(0);
   const flushingRef = useRef<boolean>(false);
+  const activeDateRef = useRef<string>(todayDateString());
 
-  const flushStudySeconds = useCallback(async (useBeacon = false) => {
-    const delta = pendingDeltaRef.current;
-    if (delta <= 0 || flushingRef.current) return;
+  const flushStudySeconds = useCallback(
+    async (useBeacon = false, dateOverride?: string) => {
+      const delta = pendingDeltaRef.current;
+      if (delta <= 0) return;
+      if (!useBeacon && flushingRef.current) return;
 
-    pendingDeltaRef.current = 0;
-    const payload = JSON.stringify({ date: todayDateString(), delta });
+      const targetDate = dateOverride || activeDateRef.current;
+      pendingDeltaRef.current = 0;
+      const payload = JSON.stringify({ date: targetDate, delta });
 
-    if (useBeacon && typeof navigator !== 'undefined' && navigator.sendBeacon) {
-      const blob = new Blob([payload], { type: 'application/json' });
-      navigator.sendBeacon('/api/study-time', blob);
-      return;
-    }
-
-    flushingRef.current = true;
-    try {
-      const res = await fetch('/api/study-time', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: payload,
-      });
-      if (res.ok) {
-        const data = (await res.json()) as {
-          todaySeconds?: number;
-          totalSeconds?: number;
-        };
-        if (typeof data.todaySeconds === 'number') {
-          setTodaySeconds((prev) => Math.max(prev, data.todaySeconds!));
-        }
-        if (typeof data.totalSeconds === 'number') {
-          setTotalSeconds((prev) => Math.max(prev, data.totalSeconds!));
-        }
-      } else {
-        pendingDeltaRef.current += delta;
+      if (useBeacon && typeof navigator !== 'undefined' && navigator.sendBeacon) {
+        const blob = new Blob([payload], { type: 'application/json' });
+        navigator.sendBeacon('/api/study-time', blob);
+        return;
       }
-    } catch {
-      pendingDeltaRef.current += delta;
-    } finally {
-      flushingRef.current = false;
-    }
-  }, []);
+
+      flushingRef.current = true;
+      try {
+        const res = await fetch('/api/study-time', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: payload,
+        });
+        if (res.ok) {
+          const data = (await res.json()) as {
+            todaySeconds?: number;
+            totalSeconds?: number;
+          };
+          if (
+            typeof data.todaySeconds === 'number' &&
+            targetDate === activeDateRef.current
+          ) {
+            setTodaySeconds(data.todaySeconds + pendingDeltaRef.current);
+          }
+          if (typeof data.totalSeconds === 'number') {
+            setTotalSeconds((prev) =>
+              Math.max(prev, data.totalSeconds! + pendingDeltaRef.current)
+            );
+          }
+        } else if (targetDate === activeDateRef.current) {
+          pendingDeltaRef.current += delta;
+        }
+      } catch {
+        if (targetDate === activeDateRef.current) {
+          pendingDeltaRef.current += delta;
+        }
+      } finally {
+        flushingRef.current = false;
+      }
+    },
+    []
+  );
 
   const refreshStudyTime = useCallback(async () => {
     try {
-      const res = await fetch('/api/study-time', { cache: 'no-store' });
+      const localToday = todayDateString();
+      activeDateRef.current = localToday;
+      const res = await fetch(
+        `/api/study-time?date=${encodeURIComponent(localToday)}`,
+        { cache: 'no-store' }
+      );
       if (!res.ok) return;
       const data = (await res.json()) as {
         todaySeconds?: number;
@@ -105,10 +131,29 @@ export function AppProvider({
     }
   }, []);
 
-  // Tick every 1s when tab is active, flush to Supabase RPC every 30s
+  // Sync initial SSR UTC date with browser local date right after mount
+  useEffect(() => {
+    void refreshStudyTime();
+  }, [refreshStudyTime]);
+
+  // Tick every 1s when tab is active, flush to Supabase RPC every 30s, and handle midnight rollover
   useEffect(() => {
     const tickId = window.setInterval(() => {
       if (document.visibilityState !== 'visible') return;
+
+      const nowDate = todayDateString();
+      if (nowDate !== activeDateRef.current) {
+        const prevDate = activeDateRef.current;
+        if (pendingDeltaRef.current > 0) {
+          void flushStudySeconds(false, prevDate);
+        }
+        activeDateRef.current = nowDate;
+        pendingDeltaRef.current = 1;
+        setTodaySeconds(1);
+        setTotalSeconds((prev) => prev + 1);
+        return;
+      }
+
       pendingDeltaRef.current += 1;
       setTodaySeconds((prev) => prev + 1);
       setTotalSeconds((prev) => prev + 1);
@@ -141,9 +186,15 @@ export function AppProvider({
     };
   }, [flushStudySeconds, refreshStudyTime]);
 
-  const updateProfileState = useCallback((next: Partial<UserProfile>) => {
-    setProfile((prev) => ({ ...prev, ...next }));
-  }, []);
+  const updateProfileState = useCallback(
+    (next: Partial<UserProfile>) => {
+      setLocalPatch((prev) => ({
+        base: initialProfile,
+        patch: prev.base === initialProfile ? { ...prev.patch, ...next } : next,
+      }));
+    },
+    [initialProfile]
+  );
 
   return (
     <AppContext.Provider

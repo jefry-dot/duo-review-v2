@@ -55,14 +55,14 @@ export async function GET() {
     .select('*')
     .eq('user_id', user.id)
     .eq('target_lang', profile.target_lang)
-    .order('created_at', { ascending: true })
+    .order('created_at', { ascending: false })
     .limit(60);
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  const rows = (data || []) as CoachMessageRow[];
+  const rows = ((data || []) as CoachMessageRow[]).reverse();
   if (!rows.length) {
     return NextResponse.json({
       targetLang: profile.target_lang,
@@ -106,18 +106,6 @@ export async function POST(request: Request) {
       { status: 400 }
     );
   }
-
-  // Save user message immediately to coach_messages
-  const { data: savedUserMsg } = await supabase
-    .from('coach_messages')
-    .insert({
-      user_id: user.id,
-      target_lang: profile.target_lang,
-      role: 'user',
-      content_json: { text: userMessage },
-    })
-    .select('*')
-    .single();
 
   const [cardsRes, recentMsgsRes] = await Promise.all([
     supabase
@@ -175,6 +163,18 @@ export async function POST(request: Request) {
         ? aiReply.quickReplies.map(String).slice(0, 3)
         : [],
     };
+
+    // Persist user & assistant messages only after AI succeeds so failed calls never orphan user rows
+    const { data: savedUserMsg } = await supabase
+      .from('coach_messages')
+      .insert({
+        user_id: user.id,
+        target_lang: profile.target_lang,
+        role: 'user',
+        content_json: { text: userMessage },
+      })
+      .select('*')
+      .single();
 
     const { data: savedBotMsg } = await supabase
       .from('coach_messages')

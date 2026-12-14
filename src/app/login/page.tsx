@@ -31,6 +31,15 @@ export default function LoginPage() {
   const [regNativeLang, setRegNativeLang] = useState('Indonesian');
   const [regToeflTrack, setRegToeflTrack] = useState<ToeflTrack>('ITP');
 
+  const getSafeNextPath = (): string => {
+    if (typeof window === 'undefined') return '/review';
+    const next = new URLSearchParams(window.location.search).get('next') || '';
+    if (next.startsWith('/') && !next.startsWith('//') && next !== '/login') {
+      return next;
+    }
+    return '/review';
+  };
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isConfigured) {
@@ -60,7 +69,7 @@ export default function LoginPage() {
       }
 
       toast('Selamat datang kembali! 🦉');
-      router.replace('/review');
+      router.replace(getSafeNextPath());
       router.refresh();
     } catch {
       toast('Gagal terhubung ke Supabase. Cek koneksi internet atau env var.');
@@ -116,7 +125,7 @@ export default function LoginPage() {
 
       if (data.session) {
         toast('Akun berhasil dibuat! Selamat belajar 🎉');
-        router.replace('/review');
+        router.replace(getSafeNextPath());
         router.refresh();
       } else {
         toast(

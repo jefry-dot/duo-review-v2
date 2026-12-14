@@ -127,6 +127,13 @@ export async function POST(request: Request) {
       Math.min(30, Math.round(Number(evalResult.scaledScore) || band * 6))
     );
     const scorePercent = Math.round((band / 5) * 100);
+    const rawRubric = (evalResult.rubric || {}) as Partial<WritingEvalResult['rubric']>;
+    const safeRubric = {
+      taskDevelopment: Math.max(1, Math.min(5, Math.round(Number(rawRubric.taskDevelopment) || Math.round(band)))),
+      organization: Math.max(1, Math.min(5, Math.round(Number(rawRubric.organization) || Math.round(band)))),
+      grammarAccuracy: Math.max(1, Math.min(5, Math.round(Number(rawRubric.grammarAccuracy) || Math.round(band)))),
+      vocabularyRange: Math.max(1, Math.min(5, Math.round(Number(rawRubric.vocabularyRange) || Math.round(band)))),
+    };
 
     await supabase.from('toefl_attempts').insert({
       user_id: user.id,
@@ -142,7 +149,7 @@ export async function POST(request: Request) {
         wordCount,
         bandScore: band,
         scaledScore: scaled,
-        rubric: evalResult.rubric,
+        rubric: safeRubric,
       },
     });
 
@@ -152,6 +159,14 @@ export async function POST(request: Request) {
         ...evalResult,
         bandScore: band,
         scaledScore: scaled,
+        summary: String(evalResult.summary || ''),
+        rubric: safeRubric,
+        strengths: Array.isArray(evalResult.strengths) ? evalResult.strengths : [],
+        grammarFixes: Array.isArray(evalResult.grammarFixes) ? evalResult.grammarFixes : [],
+        upgradedVocabulary: Array.isArray(evalResult.upgradedVocabulary)
+          ? evalResult.upgradedVocabulary
+          : [],
+        nativeBand5Rewrite: String(evalResult.nativeBand5Rewrite || ''),
       },
     });
   } catch (err) {

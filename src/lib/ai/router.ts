@@ -188,6 +188,19 @@ export async function generateAiJson<T>(
   );
 }
 
+function normalizeGeminiAudioMime(mimeType: string): string {
+  const base = String(mimeType || '')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+  // Safari/iOS MediaRecorder outputs audio/mp4; Gemini supports audio/m4a (same MP4 audio container)
+  if (base === 'audio/mp4' || base === 'audio/x-m4a' || base === 'video/mp4') {
+    return 'audio/m4a';
+  }
+  if (base === 'audio/x-wav') return 'audio/wav';
+  return base || 'audio/webm';
+}
+
 export async function generateMultimodalAudioJson<T>(
   prompt: string,
   audioBase64: string,
@@ -200,7 +213,7 @@ export async function generateMultimodalAudioJson<T>(
     );
   }
 
-  const normalizedMime = mimeType.split(';')[0].trim() || 'audio/webm';
+  const normalizedMime = normalizeGeminiAudioMime(mimeType);
   const errors: string[] = [];
 
   for (let k = 0; k < geminiKeys.length; k++) {
@@ -254,7 +267,7 @@ export async function transcribeAudioVerbatim(
   const geminiKeys = getGeminiApiKeys();
   if (!geminiKeys.length) return '';
 
-  const normalizedMime = mimeType.split(';')[0].trim() || 'audio/webm';
+  const normalizedMime = normalizeGeminiAudioMime(mimeType);
 
   for (const apiKey of geminiKeys) {
     try {

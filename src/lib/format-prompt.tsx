@@ -12,9 +12,8 @@ export function FormattedToeflPrompt({ text }: { text: string }) {
   const lines = String(text || '').split('\n');
 
   const renderInline = (line: string) => {
-    // Tokenize **bold**, [A] word(s), and _____ blanks
-    const tokenRegex =
-      /(\*\*[^*]+\*\*|\[[A-D]\]\s*[^\s.,;?!]+(?:\s+[^\s.,;?!]+)?|[_]{3,})/g;
+    // Tokenize **bold**, [A]..[D] tags (without grabbing adjacent words), and _____ blanks
+    const tokenRegex = /(\*\*[^*]+\*\*|\[[A-D]\]|[_]{3,})/g;
     const parts = line.split(tokenRegex);
 
     return parts.map((part, idx) => {

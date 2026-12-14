@@ -144,6 +144,23 @@ export function todayDateString(): string {
   return `${y}-${m}-${day}`;
 }
 
+export function resolveClientDate(raw: unknown): string {
+  if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) {
+    return raw.trim();
+  }
+  return todayDateString();
+}
+
+export function toLocalDateString(isoTimestamp: string | null | undefined): string {
+  if (!isoTimestamp) return '';
+  const d = new Date(isoTimestamp);
+  if (Number.isNaN(d.getTime())) return String(isoTimestamp).slice(0, 10);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
 export function addDaysToDate(dateStr: string, days: number): string {
   const base = new Date(`${dateStr.slice(0, 10)}T00:00:00Z`);
   base.setUTCDate(base.getUTCDate() + days);

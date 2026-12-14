@@ -117,8 +117,10 @@ export function LiveVoiceTutorClient() {
   const workletNodeRef = useRef<AudioWorkletNode | ScriptProcessorNode | null>(
     null
   );
+  const silentGainRef = useRef<GainNode | null>(null);
   const activeSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
   const nextPlayTimeRef = useRef<number>(0);
+  const callIdRef = useRef<number>(0);
 
   const micActiveRef = useRef(true);
   const vadModeRef = useRef<'auto' | 'ptt'>('auto');
@@ -185,22 +187,30 @@ export function LiveVoiceTutorClient() {
     source.start(startAt);
   }, []);
 
-  const appendSubtitle = useCallback((role: 'user' | 'model', chunk: string) => {
-    const clean = chunk;
-    if (!clean) return;
-    setSubtitles((prev) => {
-      const last = prev[prev.length - 1];
-      if (last && last.role === role) {
+  const appendSubtitle = useCallback(
+    (role: 'user' | 'model', chunk: string, separate = false) => {
+      const clean = chunk;
+      if (!clean) return;
+      setSubtitles((prev) => {
+        const last = prev[prev.length - 1];
+        if (!separate && last && last.role === role) {
+          return [
+            ...prev.slice(0, -1),
+            { ...last, text: `${last.text}${clean}` },
+          ];
+        }
         return [
-          ...prev.slice(0, -1),
-          { ...last, text: `${last.text}${clean}` },
+          ...prev.slice(-30),
+          { id: `${Date.now()}-${Math.random()}`, role, text: clean },
         ];
-      }
-      return [...prev.slice(-30), { id: `${Date.now()}-${Math.random()}`, role, text: clean }];
-    });
-  }, []);
+      });
+    },
+    []
+  );
 
   const disconnectCall = useCallback(() => {
+    // Invalidate any in-flight startCall() promise so hung-up connecting calls never turn into zombies
+    callIdRef.current += 1;
     stopAllPlayback();
 
     if (workletNodeRef.current) {
@@ -210,6 +220,15 @@ export function LiveVoiceTutorClient() {
         // Ignore
       }
       workletNodeRef.current = null;
+    }
+
+    if (silentGainRef.current) {
+      try {
+        silentGainRef.current.disconnect();
+      } catch {
+        // Ignore
+      }
+      silentGainRef.current = null;
     }
 
     if (streamRef.current) {
@@ -236,6 +255,7 @@ export function LiveVoiceTutorClient() {
       sessionRef.current = null;
     }
 
+    pttTalkingRef.current = false;
     setStatus('idle');
     setPttTalking(false);
   }, [stopAllPlayback]);
@@ -246,35 +266,12 @@ export function LiveVoiceTutorClient() {
 
   const startCall = async () => {
     if (status !== 'idle') return;
+    const callId = ++callIdRef.current;
     setStatus('connecting');
     setSubtitles([]);
 
     try {
-      // 1. Request microphone first
-      const micStream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-          channelCount: 1,
-        },
-      });
-      streamRef.current = micStream;
-
-      // 2. Mint Ephemeral Token from our authenticated server endpoint
-      const tokenRes = await fetch('/api/ai/live-token', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ scenario, voice: 'Puck' }),
-      });
-      const tokenData = await tokenRes.json();
-      if (!tokenRes.ok || !tokenData.token) {
-        throw new Error(
-          tokenData.error || 'Gagal mendapatkan Ephemeral Token Live API.'
-        );
-      }
-
-      // 3. Prepare AudioContexts (16kHz input capture + 24kHz output playback)
+      // 1. Create & unlock AudioContexts synchronously inside the user click gesture (critical for Safari/iOS)
       const AudioContextCtor =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext })
@@ -283,9 +280,45 @@ export function LiveVoiceTutorClient() {
       const outCtx = new AudioContextCtor({ sampleRate: 24000 });
       outputCtxRef.current = outCtx;
       nextPlayTimeRef.current = outCtx.currentTime;
+      void outCtx.resume().catch(() => undefined);
 
       const inCtx = new AudioContextCtor({ sampleRate: 16000 });
       inputCtxRef.current = inCtx;
+      void inCtx.resume().catch(() => undefined);
+
+      // 2. Request microphone
+      const micStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          channelCount: 1,
+        },
+      });
+      if (callId !== callIdRef.current) {
+        micStream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      streamRef.current = micStream;
+
+      // 3. Mint Ephemeral Token from our authenticated server endpoint
+      const tokenRes = await fetch('/api/ai/live-token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scenario, voice: 'Puck' }),
+      });
+      const tokenData = await tokenRes.json();
+      if (callId !== callIdRef.current) return;
+      if (!tokenRes.ok || !tokenData.token) {
+        throw new Error(
+          tokenData.error || 'Gagal mendapatkan Ephemeral Token Live API.'
+        );
+      }
+
+      // Ensure both contexts are running before connecting streams
+      if (inCtx.state === 'suspended') await inCtx.resume();
+      if (outCtx.state === 'suspended') await outCtx.resume();
+      if (callId !== callIdRef.current) return;
 
       // 4. Connect directly to Gemini 3.8 Live over WebSocket using Ephemeral Token
       const ai = new GoogleGenAI({
@@ -302,10 +335,12 @@ export function LiveVoiceTutorClient() {
         },
         callbacks: {
           onopen: () => {
+            if (callId !== callIdRef.current) return;
             setStatus('connected');
             toast('📞 Tersambung ke Gemini 3.8 Live Tutor! Mulai bicara sekarang.');
           },
           onmessage: (msg: LiveServerMessage) => {
+            if (callId !== callIdRef.current) return;
             const content = msg.serverContent;
             if (!content) return;
 
@@ -329,19 +364,38 @@ export function LiveVoiceTutorClient() {
             }
           },
           onerror: () => {
-            toast('Koneksi Live Voice mengalami gangguan.');
+            if (callId === callIdRef.current) {
+              toast('Koneksi Live Voice mengalami gangguan.');
+            }
           },
           onclose: () => {
-            disconnectCall();
+            if (callId === callIdRef.current) {
+              disconnectCall();
+            }
           },
         },
       });
 
+      if (callId !== callIdRef.current) {
+        try {
+          session.close();
+        } catch {
+          // Ignore
+        }
+        return;
+      }
+
       sessionRef.current = session;
 
-      // 5. Stream 16kHz PCM audio frames via AudioWorklet (with ScriptProcessor fallback)
+      // 5. Stream buffered 16kHz PCM audio frames (~128ms chunks) via AudioWorklet + muted GainNode sink
       const source = inCtx.createMediaStreamSource(micStream);
+      const silentGain = inCtx.createGain();
+      silentGain.gain.value = 0;
+      silentGain.connect(inCtx.destination);
+      silentGainRef.current = silentGain;
+
       const sendPcmChunk = (floatChunk: Float32Array) => {
+        if (callId !== callIdRef.current) return;
         const shouldSend =
           vadModeRef.current === 'auto'
             ? micActiveRef.current
@@ -361,10 +415,25 @@ export function LiveVoiceTutorClient() {
       if (inCtx.audioWorklet) {
         const workletCode = `
           class PcmCaptureProcessor extends AudioWorkletProcessor {
+            constructor() {
+              super();
+              this.buffer = new Float32Array(2048);
+              this.offset = 0;
+            }
             process(inputs) {
               const ch = inputs[0]?.[0];
               if (ch && ch.length) {
-                this.port.postMessage(ch);
+                let i = 0;
+                while (i < ch.length) {
+                  const copyLen = Math.min(this.buffer.length - this.offset, ch.length - i);
+                  this.buffer.set(ch.subarray(i, i + copyLen), this.offset);
+                  this.offset += copyLen;
+                  i += copyLen;
+                  if (this.offset >= this.buffer.length) {
+                    this.port.postMessage(this.buffer.slice());
+                    this.offset = 0;
+                  }
+                }
               }
               return true;
             }
@@ -374,14 +443,19 @@ export function LiveVoiceTutorClient() {
         const blobUrl = URL.createObjectURL(
           new Blob([workletCode], { type: 'application/javascript' })
         );
-        await inCtx.audioWorklet.addModule(blobUrl);
-        URL.revokeObjectURL(blobUrl);
+        try {
+          await inCtx.audioWorklet.addModule(blobUrl);
+        } finally {
+          URL.revokeObjectURL(blobUrl);
+        }
+        if (callId !== callIdRef.current) return;
 
         const node = new AudioWorkletNode(inCtx, 'pcm-capture-processor');
         node.port.onmessage = (ev) => {
           sendPcmChunk(ev.data as Float32Array);
         };
         source.connect(node);
+        node.connect(silentGain);
         workletNodeRef.current = node;
       } else {
         const processor = inCtx.createScriptProcessor(4096, 1, 1);
@@ -389,7 +463,7 @@ export function LiveVoiceTutorClient() {
           sendPcmChunk(ev.inputBuffer.getChannelData(0));
         };
         source.connect(processor);
-        processor.connect(inCtx.destination);
+        processor.connect(silentGain);
         workletNodeRef.current = processor;
       }
 
@@ -398,17 +472,26 @@ export function LiveVoiceTutorClient() {
         text: `Hi! Let's start our ${scenario} speaking practice session in ${profile.target_lang}. Please greet me briefly first.`,
       });
     } catch (err) {
-      disconnectCall();
-      toast(
-        err instanceof Error
-          ? err.message
-          : 'Gagal memulai panggilan Live Voice. Cek izin mikrofon & GEMINI_API_KEYS.',
-        4500
-      );
+      if (callId === callIdRef.current) {
+        disconnectCall();
+        toast(
+          err instanceof Error
+            ? err.message
+            : 'Gagal memulai panggilan Live Voice. Cek izin mikrofon & GEMINI_API_KEYS.',
+          4500
+        );
+      }
     }
   };
 
+  const handlePttPress = () => {
+    pttTalkingRef.current = true;
+    setPttTalking(true);
+  };
+
   const handlePttRelease = () => {
+    if (!pttTalkingRef.current) return;
+    pttTalkingRef.current = false;
     setPttTalking(false);
     if (sessionRef.current) {
       sessionRef.current.sendRealtimeInput({ audioStreamEnd: true });
@@ -420,7 +503,7 @@ export function LiveVoiceTutorClient() {
     if (!textInput.trim() || !sessionRef.current) return;
     const msg = textInput.trim();
     setTextInput('');
-    appendSubtitle('user', msg);
+    appendSubtitle('user', msg, true);
     sessionRef.current.sendRealtimeInput({ text: msg });
   };
 
@@ -454,7 +537,13 @@ export function LiveVoiceTutorClient() {
             </button>
             <button
               type="button"
-              onClick={() => setVadMode('ptt')}
+              onClick={() => {
+                if (vadMode === 'auto' && sessionRef.current && micActiveRef.current) {
+                  sessionRef.current.sendRealtimeInput({ audioStreamEnd: true });
+                }
+                vadModeRef.current = 'ptt';
+                setVadMode('ptt');
+              }}
               className={`rounded-lg px-2.5 py-1.5 transition ${
                 vadMode === 'ptt'
                   ? 'bg-duo-blue text-white'
@@ -558,12 +647,11 @@ export function LiveVoiceTutorClient() {
                 ) : (
                   <button
                     type="button"
-                    onPointerDown={() => setPttTalking(true)}
+                    onPointerDown={handlePttPress}
                     onPointerUp={handlePttRelease}
-                    onPointerLeave={() => {
-                      if (pttTalking) handlePttRelease();
-                    }}
-                    className={`duo-btn ${
+                    onPointerCancel={handlePttRelease}
+                    onPointerLeave={handlePttRelease}
+                    className={`duo-btn touch-none select-none ${
                       pttTalking ? 'duo-btn-primary' : 'duo-btn-blue'
                     } min-w-[190px]`}
                   >

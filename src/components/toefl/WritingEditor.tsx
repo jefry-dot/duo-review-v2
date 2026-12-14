@@ -137,6 +137,7 @@ export function WritingEditor({ timedMode, onSaveVocab }: WritingEditorProps) {
               onClick={() => {
                 setSelectedIdx(idx);
                 setEvaluation(null);
+                elapsedRef.current = 0;
               }}
               className={`shrink-0 rounded-full border-2 px-3 py-1 text-xs font-extrabold transition ${
                 selectedIdx === idx
@@ -225,10 +226,10 @@ export function WritingEditor({ timedMode, onSaveVocab }: WritingEditorProps) {
               </div>
               <div className="grid grid-cols-2 gap-2 text-center text-xs sm:grid-cols-4">
                 {[
-                  { label: 'Task', val: evaluation.rubric.taskDevelopment },
-                  { label: 'Struktur', val: evaluation.rubric.organization },
-                  { label: 'Grammar', val: evaluation.rubric.grammarAccuracy },
-                  { label: 'Vocab', val: evaluation.rubric.vocabularyRange },
+                  { label: 'Task', val: evaluation.rubric?.taskDevelopment ?? 0 },
+                  { label: 'Struktur', val: evaluation.rubric?.organization ?? 0 },
+                  { label: 'Grammar', val: evaluation.rubric?.grammarAccuracy ?? 0 },
+                  { label: 'Vocab', val: evaluation.rubric?.vocabularyRange ?? 0 },
                 ].map((r) => (
                   <div
                     key={r.label}

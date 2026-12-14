@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Sparkles, Volume2 } from 'lucide-react';
 import { AudioRecorder } from './AudioRecorder';
 import { useAppContext } from '@/components/providers/AppContext';
@@ -20,6 +20,7 @@ interface ShadowSentence {
   ipa: string;
   translation: string;
   focusTip: string;
+  lang: string;
 }
 
 const DEFAULT_SHADOWING_DRILLS: ShadowSentence[] = [
@@ -30,6 +31,7 @@ const DEFAULT_SHADOWING_DRILLS: ShadowSentence[] = [
     ipa: '/ˌtek.nəˈlɑː.dʒɪ.kəl tʃeɪndʒ ɪz ɪnˈev.ɪ.tə.bəl ɪn ˈmɑː.dərn ˌæk.əˈdem.ɪk ɪnˈvaɪ.rən.mənts/',
     translation: 'Perubahan teknologi tidak terhindarkan di lingkungan akademik modern.',
     focusTip: 'Tekankan suku kata "EV" pada in-EV-itable dan sambungkan "change is inevitable".',
+    lang: 'English',
   },
   {
     id: 'sh_2',
@@ -38,6 +40,7 @@ const DEFAULT_SHADOWING_DRILLS: ShadowSentence[] = [
     ipa: '/ɔːlˈðoʊ ðə ˈweð.ər wəz ˈfriː.zɪŋ, ðə rɪˈsɜːr.tʃərz ˈɡæð.ərd ˈθɜːr.oʊ ˈdeɪ.tə/',
     translation: 'Meskipun cuaca sangat dingin, para peneliti mengumpulkan data menyeluruh.',
     focusTip: 'Bedakan bunyi /ð/ bersuara (although, the, weather, gathered) dan /θ/ tanpa getar (thorough).',
+    lang: 'English',
   },
   {
     id: 'sh_3',
@@ -46,6 +49,7 @@ const DEFAULT_SHADOWING_DRILLS: ShadowSentence[] = [
     ipa: '/frʌm maɪ pərˈspek.tɪv, ˈstʌd.i.ɪŋ ɪn ə ˈkwaɪ.ət ˈlaɪ.brer.i sɪɡˈnɪf.ɪ.kənt.li buːsts ˌkɑːn.sənˈtreɪ.ʃən/',
     translation: 'Menurut sudut pandang saya, belajar di perpustakaan tenang meningkatkan fokus secara signifikan.',
     focusTip: 'Beri jeda micro-pause setelah "perspective," lalu ucapkan "significantly" dengan tegas pada "-NIF-".',
+    lang: 'English',
   },
   {
     id: 'sh_4',
@@ -54,6 +58,7 @@ const DEFAULT_SHADOWING_DRILLS: ShadowSentence[] = [
     ipa: '/kʊdʒu let mi noʊ ˈweð.ər ði əˈsaɪn.mənt ˈded.laɪn hæz bɪn ɪkˈsten.dɪd/',
     translation: 'Bisakah kamu beri tahu apakah tenggat tugasnya sudah diperpanjang?',
     focusTip: 'Latih linking alami "Could you" (/kʊdʒu/) dengan intonasi naik di akhir kalimat tanya.',
+    lang: 'English',
   },
 ];
 
@@ -84,12 +89,30 @@ export function ShadowingDrill() {
   const [recordedDuration, setRecordedDuration] = useState(0);
   const [evaluating, setEvaluating] = useState(false);
   const [result, setResult] = useState<ShadowEvalResult | null>(null);
+  const modelAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  const stopModelAudio = useCallback(() => {
+    if (modelAudioRef.current) {
+      modelAudioRef.current.pause();
+      modelAudioRef.current = null;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setPlayingModel(false);
+  }, []);
+
+  useEffect(() => {
+    return () => stopModelAudio();
+  }, [stopModelAudio]);
 
   // Pull up to 4 example sentences from user's own vocab cards!
   useEffect(() => {
+    let active = true;
     fetch(`/api/vocab?lang=${encodeURIComponent(profile.target_lang)}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { words?: VocabCard[] } | null) => {
+        if (!active) return;
         const custom = (d?.words || [])
           .filter((w) => w.example && w.example.trim().length > 8)
           .slice(0, 4)
@@ -100,6 +123,7 @@ export function ShadowingDrill() {
             ipa: w.ipa_phonetics || '',
             translation: w.example_translation || w.meaning,
             focusTip: `Fokus ucapkan kata "${w.word}" ${w.ipa_phonetics ? `(${w.ipa_phonetics})` : ''} secara jelas dalam konteks kalimat.`,
+            lang: profile.target_lang,
           }));
         if (custom.length) {
           setDrills([...custom, ...DEFAULT_SHADOWING_DRILLS]);
@@ -108,6 +132,9 @@ export function ShadowingDrill() {
         }
       })
       .catch(() => undefined);
+    return () => {
+      active = false;
+    };
   }, [profile.target_lang]);
 
   const active = drills[selectedIdx] || drills[0];
@@ -139,9 +166,16 @@ export function ShadowingDrill() {
 
       if (dataUrl) {
         const audio = new Audio(dataUrl);
+        modelAudioRef.current = audio;
         audio.playbackRate = slowMode ? 0.82 : 1.0;
-        audio.onended = () => setPlayingModel(false);
-        audio.onerror = () => setPlayingModel(false);
+        audio.onended = () => {
+          modelAudioRef.current = null;
+          setPlayingModel(false);
+        };
+        audio.onerror = () => {
+          modelAudioRef.current = null;
+          setPlayingModel(false);
+        };
         await audio.play();
         return;
       }
@@ -149,7 +183,7 @@ export function ShadowingDrill() {
       // Fall back to browser speech
     }
 
-    speakBrowser(active.sentence, profile.target_lang, slowMode ? 0.78 : 0.95);
+    speakBrowser(active.sentence, active.lang, slowMode ? 0.78 : 0.95);
     setPlayingModel(false);
   };
 
@@ -158,11 +192,13 @@ export function ShadowingDrill() {
     setEvaluating(true);
     try {
       const fd = new FormData();
-      fd.append('audio', recordedBlob, 'shadowing.webm');
+      const ext = recordedBlob.type.includes('mp4') ? 'm4a' : 'webm';
+      fd.append('audio', recordedBlob, `shadowing.${ext}`);
       fd.append('mode', 'shadowing');
       fd.append('promptText', `Shadowing practice: repeat "${active.sentence}"`);
       fd.append('targetSentence', active.sentence);
       fd.append('topicTag', active.label);
+      fd.append('evalLang', active.lang);
       fd.append('durationSeconds', String(recordedDuration));
 
       const res = await fetch('/api/ai/speaking-eval', {
@@ -200,6 +236,7 @@ export function ShadowingDrill() {
               key={d.id}
               type="button"
               onClick={() => {
+                stopModelAudio();
                 setSelectedIdx(idx);
                 setRecordedBlob(null);
                 setResult(null);
@@ -264,6 +301,7 @@ export function ShadowingDrill() {
             Langkah 2: Rekam Suaramu
           </div>
           <AudioRecorder
+            key={active.id}
             maxSeconds={25}
             disabled={evaluating}
             onRecorded={(blob, dur) => {

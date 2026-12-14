@@ -56,19 +56,30 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
   }
 
-  // Save module completion progress
+  // Save module completion progress (preserve highest best_score & passed state)
   if (body.action === 'complete') {
     const moduleId = String(body.moduleId || '').trim();
     const score = Math.min(100, Math.max(0, Math.round(Number(body.score) || 0)));
     if (moduleId) {
+      const { data: existing } = await supabase
+        .from('module_progress')
+        .select('best_score, quiz_passed')
+        .eq('user_id', user.id)
+        .eq('target_lang', profile.target_lang)
+        .eq('module_id', moduleId)
+        .maybeSingle();
+
+      const bestScore = Math.max(Number(existing?.best_score) || 0, score);
+      const quizPassed = Boolean(existing?.quiz_passed) || score >= 60;
+
       await supabase.from('module_progress').upsert(
         {
           user_id: user.id,
           target_lang: profile.target_lang,
           module_id: moduleId,
           completed: true,
-          quiz_passed: score >= 60,
-          best_score: score,
+          quiz_passed: quizPassed,
+          best_score: bestScore,
           updated_at: new Date().toISOString(),
         },
         { onConflict: 'user_id,target_lang,module_id' }

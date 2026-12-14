@@ -3,7 +3,8 @@ import { redirect } from 'next/navigation';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { AppProvider } from '@/components/providers/AppContext';
 import { AppShell } from '@/components/layout/AppShell';
-import { addDaysToDate, todayDateString } from '@/types/database';
+import { fetchReviewLogsForStats } from '@/lib/review-stats';
+import { todayDateString } from '@/types/database';
 
 async function AuthenticatedAppShell({
   children,
@@ -19,18 +20,13 @@ async function AuthenticatedAppShell({
 
   const today = todayDateString();
 
-  // Fetch study sessions & review logs in parallel for initial header chips
-  const [sessionsRes, logsRes] = await Promise.all([
+  // Fetch study sessions & review logs (scoped to active target_lang) in parallel
+  const [sessionsRes, logStats] = await Promise.all([
     supabase
       .from('study_sessions')
       .select('study_date, active_seconds')
       .eq('user_id', user.id),
-    supabase
-      .from('review_logs')
-      .select('review_date')
-      .eq('user_id', user.id)
-      .order('review_date', { ascending: false })
-      .limit(180),
+    fetchReviewLogsForStats(supabase, user.id, profile.target_lang, today, false),
   ]);
 
   let todaySeconds = 0;
@@ -43,21 +39,10 @@ async function AuthenticatedAppShell({
     }
   }
 
-  // Compute daily streak
-  const logDays = new Set(
-    (logsRes.data || []).map((l) => String(l.review_date).slice(0, 10))
-  );
-  let streak = 0;
-  let cur = logDays.has(today) ? today : addDaysToDate(today, -1);
-  while (logDays.has(cur)) {
-    streak++;
-    cur = addDaysToDate(cur, -1);
-  }
-
   return (
     <AppProvider
       initialProfile={profile}
-      initialStreak={streak}
+      initialStreak={logStats.streak}
       initialTodaySeconds={todaySeconds}
       initialTotalSeconds={totalSeconds}
     >

@@ -5,7 +5,7 @@ import {
   transcribeAudioVerbatim,
 } from '@/lib/ai/router';
 import { buildSpeakingEvalPrompt } from '@/lib/ai/prompts';
-import { LANGS_VOICE } from '@/types/database';
+import { LANGS_VOICE, SUPPORTED_LANGUAGES } from '@/types/database';
 
 interface SpeakingEvalResponse {
   transcript: string;
@@ -42,6 +42,7 @@ export async function POST(request: Request) {
   let promptText = '';
   let targetSentence = '';
   let topicTag = '';
+  let evalLang = '';
   let durationSeconds = 0;
 
   const contentType = request.headers.get('content-type') || '';
@@ -72,6 +73,7 @@ export async function POST(request: Request) {
     promptText = String(formData.get('promptText') || '');
     targetSentence = String(formData.get('targetSentence') || '');
     topicTag = String(formData.get('topicTag') || mode);
+    evalLang = String(formData.get('evalLang') || '').trim();
     durationSeconds = Math.max(0, Math.round(Number(formData.get('durationSeconds')) || 0));
   } else {
     try {
@@ -86,6 +88,7 @@ export async function POST(request: Request) {
       promptText = String(body.promptText || '');
       targetSentence = String(body.targetSentence || '');
       topicTag = String(body.topicTag || mode);
+      evalLang = String(body.evalLang || '').trim();
       durationSeconds = Math.max(0, Math.round(Number(body.durationSeconds) || 0));
     } catch {
       return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
@@ -99,9 +102,16 @@ export async function POST(request: Request) {
     );
   }
 
+  const resolvedLang =
+    evalLang && SUPPORTED_LANGUAGES.includes(evalLang)
+      ? evalLang
+      : mode === 'toefl_speaking'
+        ? 'English'
+        : profile.target_lang;
+
   try {
     // Step 1: Verbatim transcription via gemini-3.5-transcribe (captures um/uh/disfluencies)
-    const langCode = LANGS_VOICE[profile.target_lang] || 'en-US';
+    const langCode = LANGS_VOICE[resolvedLang] || 'en-US';
     const verbatimTranscript = await transcribeAudioVerbatim(
       audioBase64,
       mimeType,
@@ -114,7 +124,7 @@ export async function POST(request: Request) {
       promptText: promptText || 'Speak clearly and naturally.',
       targetSentence: targetSentence || undefined,
       verbatimTranscript: verbatimTranscript || undefined,
-      targetLang: profile.target_lang,
+      targetLang: resolvedLang,
       cefrLevel: profile.cefr_level,
     });
 
@@ -132,10 +142,31 @@ export async function POST(request: Request) {
       0,
       Math.min(30, Math.round(Number(evaluation.toeflSpeakingScore) || Math.round(overall * 0.3)))
     );
+    const pronunciationScore = Math.max(
+      0,
+      Math.min(100, Math.round(Number(evaluation.pronunciationScore) || overall))
+    );
+    const fluencyScore = Math.max(
+      0,
+      Math.min(100, Math.round(Number(evaluation.fluencyScore) || overall))
+    );
+    const grammarScore = Math.max(
+      0,
+      Math.min(100, Math.round(Number(evaluation.grammarScore) || overall))
+    );
+    const fillerWords = Array.isArray(evaluation.fillerWords)
+      ? evaluation.fillerWords
+      : [];
+    const pronunciationIssues = Array.isArray(evaluation.pronunciationIssues)
+      ? evaluation.pronunciationIssues
+      : [];
+    const grammarCorrections = Array.isArray(evaluation.grammarCorrections)
+      ? evaluation.grammarCorrections
+      : [];
 
     await supabase.from('toefl_attempts').insert({
       user_id: user.id,
-      target_lang: profile.target_lang,
+      target_lang: resolvedLang,
       section: mode === 'shadowing' ? 'shadowing' : 'speaking',
       topic_tag: topicTag.slice(0, 100),
       total_questions: 1,
@@ -144,10 +175,10 @@ export async function POST(request: Request) {
       estimated_score: toeflScore,
       time_spent_seconds: durationSeconds,
       ai_feedback_json: {
-        pronunciationScore: evaluation.pronunciationScore,
-        fluencyScore: evaluation.fluencyScore,
-        grammarScore: evaluation.grammarScore,
-        fillerWords: evaluation.fillerWords,
+        pronunciationScore,
+        fluencyScore,
+        grammarScore,
+        fillerWords,
       },
     });
 
@@ -157,6 +188,14 @@ export async function POST(request: Request) {
         ...evaluation,
         overallScore: overall,
         toeflSpeakingScore: toeflScore,
+        pronunciationScore,
+        fluencyScore,
+        grammarScore,
+        fillerWords,
+        pronunciationIssues,
+        grammarCorrections,
+        nativeVersion: String(evaluation.nativeVersion || ''),
+        coachSummary: String(evaluation.coachSummary || ''),
         transcript: evaluation.transcript || verbatimTranscript || '',
       },
     });

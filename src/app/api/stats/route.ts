@@ -1,45 +1,71 @@
 import { NextResponse } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
-import { addDaysToDate, todayDateString } from '@/types/database';
+import { fetchReviewLogsForStats } from '@/lib/review-stats';
+import { addDaysToDate, resolveClientDate } from '@/types/database';
 
-export async function GET() {
+function describeAttemptScore(att: {
+  section: string;
+  estimated_score: number | null;
+  ai_feedback_json?: Record<string, unknown> | null;
+}): { display: string; context: string } | null {
+  if (att.estimated_score == null) return null;
+  const score = Number(att.estimated_score);
+  const sec = String(att.section);
+  const fb = (att.ai_feedback_json || {}) as { track?: string };
+
+  if (sec === 'writing') {
+    return { display: `${score} / 30`, context: 'TOEFL Writing' };
+  }
+  if (sec === 'speaking' || sec === 'shadowing') {
+    return {
+      display: `${score} / 30`,
+      context: sec === 'shadowing' ? 'Shadowing' : 'TOEFL Speaking',
+    };
+  }
+  if (sec === 'placement') {
+    if (fb.track === 'IBT' || score <= 120) {
+      return { display: `~${score} / 120`, context: 'Placement iBT' };
+    }
+    return { display: `~${score} / 677`, context: 'Placement ITP' };
+  }
+  if (fb.track === 'IBT' || score <= 30) {
+    return { display: `${score} / 30`, context: `TOEFL iBT (${sec})` };
+  }
+  return { display: `~${score} / 677`, context: `TOEFL ITP (${sec})` };
+}
+
+export async function GET(request: Request) {
   const { supabase, user, profile, isConfigured } = await getAuthenticatedContext();
   if (!isConfigured || !user || !profile) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const today = todayDateString();
+  const { searchParams } = new URL(request.url);
+  const today = resolveClientDate(searchParams.get('date'));
   const weekAgo = addDaysToDate(today, -6);
 
-  const [cardsRes, logsRes, sessionsRes, attemptsRes] = await Promise.all([
+  const [cardsRes, logStats, sessionsRes, attemptsRes] = await Promise.all([
     supabase
       .from('vocab_cards')
       .select('id, word, meaning, ipa_phonetics, due_date, interval_days, reps, lapses, total_reviews')
       .eq('user_id', user.id)
       .eq('target_lang', profile.target_lang),
-    supabase
-      .from('review_logs')
-      .select('review_date, is_correct')
-      .eq('user_id', user.id)
-      .eq('target_lang', profile.target_lang)
-      .order('review_date', { ascending: false })
-      .limit(1000),
+    fetchReviewLogsForStats(supabase, user.id, profile.target_lang, today, true),
     supabase
       .from('study_sessions')
       .select('study_date, active_seconds')
       .eq('user_id', user.id)
-      .order('study_date', { ascending: false })
-      .limit(60),
+      .order('study_date', { ascending: false }),
     supabase
       .from('toefl_attempts')
-      .select('id, section, topic_tag, total_questions, correct_count, score_percent, estimated_score, time_spent_seconds, created_at')
+      .select('id, section, topic_tag, total_questions, correct_count, score_percent, estimated_score, time_spent_seconds, ai_feedback_json, created_at')
       .eq('user_id', user.id)
       .order('created_at', { ascending: false })
       .limit(50),
   ]);
 
   const cards = cardsRes.data || [];
-  const logs = logsRes.data || [];
+  const { logs, streak, reviewsToday } = logStats;
   const sessions = sessionsRes.data || [];
   const attempts = attemptsRes.data || [];
 
@@ -54,15 +80,6 @@ export async function GET() {
         return i === 0 ? due <= d : due === d;
       }).length,
     });
-  }
-
-  // Daily streak
-  const logDays = new Set(logs.map((l) => String(l.review_date).slice(0, 10)));
-  let streak = 0;
-  let cur = logDays.has(today) ? today : addDaysToDate(today, -1);
-  while (logDays.has(cur)) {
-    streak++;
-    cur = addDaysToDate(cur, -1);
   }
 
   const recentLogs = logs.filter(
@@ -111,8 +128,15 @@ export async function GET() {
     }))
     .sort((a, b) => a.avgPercent - b.avgPercent);
 
-  const latestEstimatedScore =
-    attempts.find((a) => a.estimated_score != null)?.estimated_score ?? null;
+  const latestScoredAttempt = attempts.find((a) => a.estimated_score != null) || null;
+  const latestEstimatedScore = latestScoredAttempt?.estimated_score ?? null;
+  const latestEstimatedMeta = latestScoredAttempt
+    ? describeAttemptScore({
+        section: String(latestScoredAttempt.section),
+        estimated_score: latestScoredAttempt.estimated_score,
+        ai_feedback_json: latestScoredAttempt.ai_feedback_json as Record<string, unknown> | null,
+      })
+    : null;
 
   return NextResponse.json({
     targetLang: profile.target_lang,
@@ -125,8 +149,7 @@ export async function GET() {
       (c) => (Number(c.total_reviews) || 0) > 0 && (Number(c.interval_days) || 0) < 21
     ).length,
     mature: cards.filter((c) => (Number(c.interval_days) || 0) >= 21).length,
-    reviewsToday: logs.filter((l) => String(l.review_date).slice(0, 10) === today)
-      .length,
+    reviewsToday,
     accuracy7d,
     streak,
     todaySeconds,
@@ -145,6 +168,8 @@ export async function GET() {
     toeflSummary: {
       totalAttempts: attempts.length,
       latestEstimatedScore,
+      latestEstimatedDisplay: latestEstimatedMeta?.display ?? null,
+      latestEstimatedContext: latestEstimatedMeta?.context ?? null,
       sectionBreakdown,
       recentAttempts: attempts.slice(0, 10),
     },

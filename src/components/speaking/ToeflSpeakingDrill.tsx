@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Sparkles, Timer, Volume2 } from 'lucide-react';
 import { AudioRecorder } from './AudioRecorder';
 import { useToast } from '@/components/providers/ToastProvider';
@@ -75,8 +75,22 @@ export function ToeflSpeakingDrill() {
   const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null);
   const [recordedDuration, setRecordedDuration] = useState(0);
   const [evaluating, setEvaluating] = useState(false);
+  const [isRecording, setIsRecording] = useState(false);
   const [evaluation, setEvaluation] = useState<FullSpeakingEval | null>(null);
   const [playingNative, setPlayingNative] = useState(false);
+  const nativeAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (nativeAudioRef.current) {
+        nativeAudioRef.current.pause();
+        nativeAudioRef.current = null;
+      }
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
 
   const activeTask = TOEFL_SPEAKING_TASKS[taskIdx] || TOEFL_SPEAKING_TASKS[0];
 
@@ -101,10 +115,12 @@ export function ToeflSpeakingDrill() {
     setEvaluating(true);
     try {
       const fd = new FormData();
-      fd.append('audio', recordedBlob, 'toefl-speaking.webm');
+      const ext = recordedBlob.type.includes('mp4') ? 'm4a' : 'webm';
+      fd.append('audio', recordedBlob, `toefl-speaking.${ext}`);
       fd.append('mode', 'toefl_speaking');
       fd.append('promptText', activeTask.prompt);
       fd.append('topicTag', activeTask.tag);
+      fd.append('evalLang', 'English');
       fd.append('durationSeconds', String(recordedDuration));
 
       const res = await fetch('/api/ai/speaking-eval', {
@@ -151,8 +167,15 @@ export function ToeflSpeakingDrill() {
       }
       if (dataUrl) {
         const audio = new Audio(dataUrl);
-        audio.onended = () => setPlayingNative(false);
-        audio.onerror = () => setPlayingNative(false);
+        nativeAudioRef.current = audio;
+        audio.onended = () => {
+          nativeAudioRef.current = null;
+          setPlayingNative(false);
+        };
+        audio.onerror = () => {
+          nativeAudioRef.current = null;
+          setPlayingNative(false);
+        };
         await audio.play();
         return;
       }
@@ -177,7 +200,7 @@ export function ToeflSpeakingDrill() {
           </div>
           <button
             type="button"
-            disabled={prepCountdown !== null || evaluating}
+            disabled={prepCountdown !== null || evaluating || isRecording}
             onClick={() => {
               setRecordedBlob(null);
               setEvaluation(null);
@@ -252,9 +275,11 @@ export function ToeflSpeakingDrill() {
         {/* Recorder */}
         <div className="mt-4 space-y-3 border-t border-duo-line pt-4">
           <AudioRecorder
+            key={activeTask.id}
             maxSeconds={45}
             autoStartSignal={autoRecordSignal}
             disabled={evaluating || prepCountdown !== null}
+            onRecordingChange={setIsRecording}
             onRecorded={(blob, dur) => {
               setRecordedBlob(blob);
               setRecordedDuration(dur);

@@ -61,10 +61,12 @@ export async function POST(request: Request) {
         score_percent: scorePercent,
         estimated_score: estimatedScore,
         time_spent_seconds: timeSpentSeconds,
-        ai_feedback_json:
-          typeof body.feedback === 'object' && body.feedback !== null
-            ? body.feedback
-            : {},
+        ai_feedback_json: {
+          ...(typeof body.feedback === 'object' && body.feedback !== null
+            ? (body.feedback as Record<string, unknown>)
+            : {}),
+          track: profile.toefl_track,
+        },
       })
       .select('*')
       .single();

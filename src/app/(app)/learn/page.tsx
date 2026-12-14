@@ -23,7 +23,11 @@ import {
 import { FormattedToeflPrompt } from '@/lib/format-prompt';
 import { isAnswerMatch } from '@/lib/answer-matcher';
 import { playSoundFx, speakBrowser } from '@/lib/audio-fx';
-import { formatStudyDuration, type CefrLevel } from '@/types/database';
+import {
+  formatStudyDuration,
+  todayDateString,
+  type CefrLevel,
+} from '@/types/database';
 
 interface GuidedItem {
   word: string;
@@ -195,6 +199,7 @@ export default function LearnPage() {
         body: JSON.stringify({
           action: 'advisor',
           customGoal: customTopic.trim(),
+          date: todayDateString(),
         }),
       });
       const data = await res.json();
@@ -219,8 +224,10 @@ export default function LearnPage() {
     const pct = totalQ ? Math.round((finalScore / totalQ) * 100) : 100;
 
     try {
+      let addedCount = 0;
+      let skippedCount = 0;
       if (activePkg.items.length > 0) {
-        await fetch('/api/vocab', {
+        const vocabRes = await fetch('/api/vocab', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -228,12 +235,23 @@ export default function LearnPage() {
             targetLang: profile.target_lang,
             unit: activePkg.lessonTitle,
             useAI: false,
+            date: todayDateString(),
             items: activePkg.items,
           }),
         });
+        if (vocabRes.ok) {
+          const vocabData = (await vocabRes.json()) as {
+            added?: number;
+            skipped?: string[];
+          };
+          addedCount = Number(vocabData.added) || 0;
+          skippedCount = Array.isArray(vocabData.skipped)
+            ? vocabData.skipped.length
+            : 0;
+        }
       }
       if (modId) {
-        await fetch('/api/ai/guided-lesson', {
+        const modRes = await fetch('/api/ai/guided-lesson', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -242,13 +260,25 @@ export default function LearnPage() {
             score: pct,
           }),
         });
-        setCompletedMods((prev) => new Set(prev).add(modId));
+        if (modRes.ok) {
+          setCompletedMods((prev) => new Set(prev).add(modId));
+        }
       }
-      setSaveStatus(
-        `✅ ${activePkg.items.length} kosakata & pola telah tersimpan otomatis ke jadwal SM-2 Review!`
-      );
+      if (addedCount > 0) {
+        setSaveStatus(
+          `✅ ${addedCount} kosakata baru tersimpan otomatis ke jadwal SM-2 Review${
+            skippedCount > 0 ? ` (${skippedCount} kata sudah ada sebelumnya)` : ''
+          }!`
+        );
+      } else if (skippedCount > 0) {
+        setSaveStatus(
+          `✅ Materi selesai! Seluruh ${skippedCount} kosakata sudah ada di daftar SM-2 Review-mu.`
+        );
+      } else {
+        setSaveStatus('ℹ️ Materi selesai dipelajari.');
+      }
     } catch {
-      setSaveStatus('ℹ️ Materi selesai dipelajari.');
+      setSaveStatus('ℹ️ Materi selesai dipelajari (gagal sinkronisasi kosakata).');
     }
   };
 
@@ -267,7 +297,12 @@ export default function LearnPage() {
         body: JSON.stringify({ action: 'placement' }),
       });
       const data = await res.json();
-      setPlacementQs((data.questions || []) as PlacementQuestion[]);
+      if (!res.ok || !Array.isArray(data.questions) || !data.questions.length) {
+        toast(data.error || 'Gagal memuat Placement Test.');
+        setPlacementOpen(false);
+        return;
+      }
+      setPlacementQs(data.questions as PlacementQuestion[]);
     } catch {
       toast('Gagal memuat Placement Test.');
       setPlacementOpen(false);
@@ -296,12 +331,16 @@ export default function LearnPage() {
         }),
       });
       const result = await res.json();
-      setPlacementResult(result);
-      if (result.cefr) {
-        updateProfileState({ cefr_level: result.cefr });
+      if (!res.ok || !result.cefr) {
+        toast(result.error || 'Gagal menyimpan hasil Placement Test. Coba lagi.');
+        return;
       }
+      setPlacementResult(result);
+      updateProfileState({ cefr_level: result.cefr });
       playSoundFx('complete');
       toast(`Level CEFR kamu diperbarui ke ${result.cefr}! 🎉`);
+    } catch {
+      toast('Gagal menghubungi server saat menyimpan Placement Test.');
     } finally {
       setPlacementLoading(false);
     }

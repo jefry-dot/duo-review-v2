@@ -1,14 +1,15 @@
 import { NextResponse } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
-import { todayDateString } from '@/types/database';
+import { resolveClientDate } from '@/types/database';
 
-export async function GET() {
+export async function GET(request: Request) {
   const { supabase, user, isConfigured } = await getAuthenticatedContext();
   if (!isConfigured || !user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const today = todayDateString();
+  const { searchParams } = new URL(request.url);
+  const today = resolveClientDate(searchParams.get('date'));
   const { data, error } = await supabase
     .from('study_sessions')
     .select('study_date, active_seconds')
@@ -44,14 +45,23 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
   }
 
-  const pDate =
-    typeof body.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.date)
-      ? body.date
-      : todayDateString();
+  const pDate = resolveClientDate(body.date);
   const pDelta = Math.min(300, Math.max(0, Math.floor(Number(body.delta) || 0)));
 
   if (pDelta === 0) {
-    return NextResponse.json({ todaySeconds: 0 });
+    const { data: allRows } = await supabase
+      .from('study_sessions')
+      .select('study_date, active_seconds')
+      .eq('user_id', user.id);
+
+    let todaySeconds = 0;
+    let totalSeconds = 0;
+    for (const r of allRows || []) {
+      const s = Number(r.active_seconds) || 0;
+      totalSeconds += s;
+      if (String(r.study_date).slice(0, 10) === pDate) todaySeconds = s;
+    }
+    return NextResponse.json({ todaySeconds, totalSeconds });
   }
 
   const { data: newToday, error: rpcError } = await supabase.rpc(

@@ -8,6 +8,7 @@ interface AudioRecorderProps {
   autoStartSignal?: number;
   disabled?: boolean;
   onRecorded: (blob: Blob, durationSeconds: number) => void;
+  onRecordingChange?: (recording: boolean) => void;
 }
 
 function pickSupportedMimeType(): string {
@@ -29,6 +30,7 @@ export function AudioRecorder({
   autoStartSignal = 0,
   disabled = false,
   onRecorded,
+  onRecordingChange,
 }: AudioRecorderProps) {
   const [recording, setRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -41,32 +43,64 @@ export function AudioRecorder({
   const timerRef = useRef<number | null>(null);
   const elapsedRef = useRef(0);
   const lastSignalRef = useRef(autoStartSignal);
+  const previewUrlRef = useRef<string | null>(null);
+  const mountedRef = useRef(true);
+  const onRecordedRef = useRef(onRecorded);
+  const onRecordingChangeRef = useRef(onRecordingChange);
 
-  const stopTracks = useCallback(() => {
+  useEffect(() => {
+    onRecordedRef.current = onRecorded;
+  }, [onRecorded]);
+
+  useEffect(() => {
+    onRecordingChangeRef.current = onRecordingChange;
+  }, [onRecordingChange]);
+
+  const setRecordingState = useCallback((next: boolean) => {
+    setRecording(next);
+    onRecordingChangeRef.current?.(next);
+  }, []);
+
+  const clearTimer = useCallback(() => {
     if (timerRef.current) {
       window.clearInterval(timerRef.current);
       timerRef.current = null;
     }
+  }, []);
+
+  const stopTracks = useCallback(() => {
+    clearTimer();
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     }
+  }, [clearTimer]);
+
+  const clearPreview = useCallback(() => {
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current);
+      previewUrlRef.current = null;
+    }
+    setPreviewUrl(null);
   }, []);
 
   const stopRecording = useCallback(() => {
+    clearTimer();
+    setRecordingState(false);
     if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+      // Let recorder.onstop call stopTracks() after flushing the final audio chunk
       recorderRef.current.stop();
+    } else {
+      stopTracks();
     }
-    setRecording(false);
-    stopTracks();
-  }, [stopTracks]);
+  }, [clearTimer, setRecordingState, stopTracks]);
 
   const startRecording = useCallback(async () => {
-    setErrorMsg('');
-    if (previewUrl) {
-      URL.revokeObjectURL(previewUrl);
-      setPreviewUrl(null);
+    if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+      return;
     }
+    setErrorMsg('');
+    clearPreview();
 
     if (
       typeof navigator === 'undefined' ||
@@ -80,6 +114,10 @@ export function AudioRecorder({
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!mountedRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       streamRef.current = stream;
       chunksRef.current = [];
       elapsedRef.current = 0;
@@ -99,17 +137,21 @@ export function AudioRecorder({
       recorder.onstop = () => {
         const finalType = recorder.mimeType || mimeType || 'audio/webm';
         const blob = new Blob(chunksRef.current, { type: finalType });
-        const url = URL.createObjectURL(blob);
-        setPreviewUrl(url);
         stopTracks();
+        recorderRef.current = null;
+        if (!mountedRef.current) return;
+
+        const url = URL.createObjectURL(blob);
+        previewUrlRef.current = url;
+        setPreviewUrl(url);
         if (blob.size > 0) {
-          onRecorded(blob, Math.max(1, elapsedRef.current));
+          onRecordedRef.current(blob, Math.max(1, elapsedRef.current));
         }
       };
 
       recorderRef.current = recorder;
       recorder.start(250);
-      setRecording(true);
+      setRecordingState(true);
 
       timerRef.current = window.setInterval(() => {
         elapsedRef.current += 1;
@@ -119,11 +161,13 @@ export function AudioRecorder({
         }
       }, 1000);
     } catch {
+      stopTracks();
+      setRecordingState(false);
       setErrorMsg(
         'Izin mikrofon ditolak atau tidak ditemukan. Aktifkan izin mikrofon di ikon gembok browser lalu coba lagi.'
       );
     }
-  }, [maxSeconds, onRecorded, previewUrl, stopRecording, stopTracks]);
+  }, [clearPreview, maxSeconds, setRecordingState, stopRecording, stopTracks]);
 
   useEffect(() => {
     if (autoStartSignal > 0 && autoStartSignal !== lastSignalRef.current) {
@@ -133,11 +177,23 @@ export function AudioRecorder({
   }, [autoStartSignal, startRecording]);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
+      if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+        try {
+          recorderRef.current.stop();
+        } catch {
+          // Ignore
+        }
+      }
       stopTracks();
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      if (previewUrlRef.current) {
+        URL.revokeObjectURL(previewUrlRef.current);
+        previewUrlRef.current = null;
+      }
     };
-  }, [previewUrl, stopTracks]);
+  }, [stopTracks]);
 
   const remaining = Math.max(0, maxSeconds - elapsed);
 
@@ -175,10 +231,7 @@ export function AudioRecorder({
         {previewUrl && !recording && (
           <button
             type="button"
-            onClick={() => {
-              URL.revokeObjectURL(previewUrl);
-              setPreviewUrl(null);
-            }}
+            onClick={clearPreview}
             className="inline-flex items-center gap-1 rounded-xl border border-duo-line px-3 py-2 text-xs font-bold text-duo-muted hover:text-duo-text"
           >
             <RotateCcw className="h-3.5 w-3.5" /> Reset

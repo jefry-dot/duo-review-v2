@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Volume2 } from 'lucide-react';
 import {
   ALL_RUSSIAN_LETTERS,
@@ -49,21 +49,16 @@ export function AlphabetQuiz() {
     createQuestion(ALL_RUSSIAN_LETTERS)
   );
   const [pickedChar, setPickedChar] = useState<string | null>(null);
+  const completedStagesRef = useRef<Set<string>>(new Set());
 
   const activeStage =
     QUIZ_STAGES.find((s) => s.id === stageId) || QUIZ_STAGES[0];
 
-  const nextQuestion = useCallback(
-    (pool: RussianLetter[]) => {
-      const q = createQuestion(pool);
-      setQuestion(q);
-      setPickedChar(null);
-      if (q.mode === 'listen') {
-        window.setTimeout(() => speakBrowser(q.target.say, 'Russian'), 200);
-      }
-    },
-    []
-  );
+  const nextQuestion = useCallback((pool: RussianLetter[]) => {
+    const q = createQuestion(pool);
+    setQuestion(q);
+    setPickedChar(null);
+  }, []);
 
   useEffect(() => {
     if (question.mode === 'listen' && !pickedChar) {
@@ -75,26 +70,43 @@ export function AlphabetQuiz() {
     }
   }, [question, pickedChar]);
 
+  useEffect(() => {
+    return () => {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
+
   const handlePick = (opt: RussianLetter) => {
     if (pickedChar) return;
     setPickedChar(opt.char);
     const ok = opt.char === question.target.char;
     const nextScore = ok ? score + 1 : score;
-    setTotal((t) => t + 1);
+    const nextTotal = total + 1;
+    setTotal(nextTotal);
     setScore(nextScore);
     playSoundFx(ok ? 'correct' : 'wrong');
     speakBrowser(question.target.say, 'Russian');
 
-    if (nextScore >= 5 && stageId !== 'all') {
+    if (
+      ok &&
+      nextScore >= 5 &&
+      stageId !== 'all' &&
+      !completedStagesRef.current.has(stageId)
+    ) {
+      completedStagesRef.current.add(stageId);
       fetch('/api/ai/guided-lesson', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'complete',
           moduleId: `${stageId}_alpha_quiz`,
-          score: Math.round((nextScore / Math.max(1, total + 1)) * 100),
+          score: Math.round((nextScore / Math.max(1, nextTotal)) * 100),
         }),
-      }).catch(() => undefined);
+      }).catch(() => {
+        completedStagesRef.current.delete(stageId);
+      });
     }
   };
 
@@ -120,6 +132,8 @@ export function AlphabetQuiz() {
             type="button"
             onClick={() => {
               setStageId(st.id);
+              setScore(0);
+              setTotal(0);
               nextQuestion(st.letters);
             }}
             className={`shrink-0 rounded-full border-2 px-3 py-1 text-xs font-extrabold transition ${

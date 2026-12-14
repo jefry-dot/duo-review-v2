@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { useAppContext } from '@/components/providers/AppContext';
-import { formatStudyDuration } from '@/types/database';
+import { formatStudyDuration, todayDateString } from '@/types/database';
 
 interface StatsPayload {
   targetLang: string;
@@ -23,6 +23,8 @@ interface StatsPayload {
   toeflSummary: {
     totalAttempts: number;
     latestEstimatedScore: number | null;
+    latestEstimatedDisplay?: string | null;
+    latestEstimatedContext?: string | null;
     sectionBreakdown: Array<{
       section: string;
       avgPercent: number;
@@ -63,7 +65,8 @@ export default function StatsPage() {
 
   useEffect(() => {
     let active = true;
-    fetch('/api/stats', { cache: 'no-store' })
+    const today = todayDateString();
+    fetch(`/api/stats?date=${encodeURIComponent(today)}`, { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((d: StatsPayload | null) => {
         if (active && d) {
@@ -239,10 +242,11 @@ export default function StatsPage() {
           {stats.toeflSummary.latestEstimatedScore != null && (
             <div className="rounded-xl border-2 border-duo-green/45 bg-duo-green/12 px-3 py-1.5 text-right">
               <div className="text-[10px] font-extrabold text-duo-muted uppercase">
-                Estimasi Skor Terakhir
+                {stats.toeflSummary.latestEstimatedContext || 'Estimasi Skor Terakhir'}
               </div>
               <div className="text-lg font-black text-duo-green">
-                {stats.toeflSummary.latestEstimatedScore}
+                {stats.toeflSummary.latestEstimatedDisplay ||
+                  stats.toeflSummary.latestEstimatedScore}
               </div>
             </div>
           )}

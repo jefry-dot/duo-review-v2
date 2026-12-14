@@ -18,6 +18,7 @@ import { playSoundFx, speakBrowser } from '@/lib/audio-fx';
 import {
   SUPPORTED_LANGUAGES,
   todayDateString,
+  toLocalDateString,
   type VocabCard,
 } from '@/types/database';
 
@@ -131,7 +132,7 @@ export default function VocabPage() {
       if (!matchText) return false;
       if (filter === 'all') return true;
 
-      const addedDay = String(w.created_at || '').slice(0, 10);
+      const addedDay = toLocalDateString(w.created_at);
       const diffAdded = addedDay
         ? Math.round(
             (dToday - new Date(`${addedDay}T00:00:00`).getTime()) / 86400000
@@ -142,7 +143,7 @@ export default function VocabPage() {
       if (filter === 'yesterday') return diffAdded === 1;
       if (filter === 'week') return diffAdded >= 0 && diffAdded <= 7;
       if (filter === 'due') return String(w.due_date).slice(0, 10) <= today;
-      if (filter === 'mature') return w.reps >= 3 || w.interval_days >= 21;
+      if (filter === 'mature') return w.interval_days >= 21;
       return true;
     });
   }, [words, search, filter]);
@@ -162,6 +163,7 @@ export default function VocabPage() {
           text: bulkText,
           unit: unitTag,
           useAI: useAiEnrich,
+          date: todayDateString(),
         }),
       });
       const data = await res.json();
@@ -824,7 +826,10 @@ export default function VocabPage() {
                 {csvFileName && (
                   <div className="mt-1.5 text-xs font-bold text-duo-green">
                     ✅ File siap: {csvFileName} (
-                    {csvText.split(/\r?\n/).filter((l) => l.trim()).length - 1}{' '}
+                    {Math.max(
+                      0,
+                      csvText.split(/\r?\n/).filter((l) => l.trim()).length - 1
+                    )}{' '}
                     baris data)
                   </div>
                 )}

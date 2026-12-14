@@ -3,7 +3,7 @@ import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { parseV1VocabCsv } from '@/lib/csv-import';
 import { generateAiJson, hasAnyAiConfigured } from '@/lib/ai/router';
 import { buildEnrichWordsPrompt } from '@/lib/ai/prompts';
-import { SUPPORTED_LANGUAGES, todayDateString } from '@/types/database';
+import { resolveClientDate, SUPPORTED_LANGUAGES } from '@/types/database';
 
 interface IncomingWordItem {
   word: string;
@@ -270,9 +270,26 @@ export async function POST(request: Request) {
     }
   }
 
-  const noMeaning = items.filter((i) => !i.meaning).map((i) => i.word);
-  const valid = items.filter((i) => i.meaning);
-  const today = todayDateString();
+  // Re-deduplicate AFTER AI Enrich so mutated words (e.g. Russian transliteration -> Cyrillic)
+  // never collide in-batch (21000 error) or overwrite SM-2 progress of existing cards!
+  const postSeen = new Set<string>();
+  const uniqueItems: IncomingWordItem[] = [];
+  for (const item of items) {
+    const cleanWord = item.word.trim();
+    if (!cleanWord) continue;
+    item.word = cleanWord;
+    const k = cleanWord.toLowerCase();
+    if (existingSet.has(k) || postSeen.has(k)) {
+      skipped.push(cleanWord);
+      continue;
+    }
+    postSeen.add(k);
+    uniqueItems.push(item);
+  }
+
+  const noMeaning = uniqueItems.filter((i) => !i.meaning).map((i) => i.word);
+  const valid = uniqueItems.filter((i) => i.meaning);
+  const today = resolveClientDate(body.date);
 
   if (valid.length > 0) {
     const rows = valid.map((i) => ({
@@ -297,7 +314,10 @@ export async function POST(request: Request) {
 
     const { error: insertErr } = await supabase
       .from('vocab_cards')
-      .upsert(rows, { onConflict: 'user_id,target_lang,word' });
+      .upsert(rows, {
+        onConflict: 'user_id,target_lang,word',
+        ignoreDuplicates: true,
+      });
 
     if (insertErr) {
       return NextResponse.json({ error: insertErr.message }, { status: 500 });
@@ -364,7 +384,26 @@ export async function PATCH(request: Request) {
     .single();
 
   if (error) {
+    if (error.code === '23505') {
+      return NextResponse.json(
+        { error: 'Kata tersebut sudah ada di daftar kosakatamu.' },
+        { status: 409 }
+      );
+    }
     return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  // Invalidate cached review questions whenever word, meaning, or example changes
+  if (
+    updates.word !== undefined ||
+    updates.meaning !== undefined ||
+    updates.example !== undefined
+  ) {
+    await supabase
+      .from('question_bank')
+      .delete()
+      .eq('card_id', id)
+      .eq('user_id', user.id);
   }
 
   return NextResponse.json({ word: data });

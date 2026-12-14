@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { generateAiJson, hasAnyAiConfigured } from '@/lib/ai/router';
 import { buildAdvisorPrompt, buildPlacementTestPrompt } from '@/lib/ai/prompts';
-import { todayDateString, type CefrLevel } from '@/types/database';
+import { resolveClientDate, type CefrLevel } from '@/types/database';
 
 interface PlacementQuestion {
   id: number;
@@ -146,8 +146,8 @@ export async function POST(request: Request) {
 
   // ACTION B: Save Placement Test result & update user's CEFR level
   if (action === 'placement-save') {
-    const correct = Math.max(0, Math.min(10, Number(body.correctCount) || 0));
-    const total = Math.max(1, Number(body.totalQuestions) || 10);
+    const total = Math.max(1, Math.min(50, Math.round(Number(body.totalQuestions) || 10)));
+    const correct = Math.max(0, Math.min(total, Math.round(Number(body.correctCount) || 0)));
     const pct = Math.round((correct / total) * 100);
 
     let cefr: CefrLevel = 'A1';
@@ -161,7 +161,17 @@ export async function POST(request: Request) {
     const estimatedScore =
       profile.toefl_track === 'IBT' ? estimatedIbt : estimatedItp;
 
-    await Promise.all([
+    const { data: existingProg } = await supabase
+      .from('module_progress')
+      .select('best_score')
+      .eq('user_id', user.id)
+      .eq('target_lang', profile.target_lang)
+      .eq('module_id', 'placement_test')
+      .maybeSingle();
+
+    const bestScore = Math.max(Number(existingProg?.best_score) || 0, pct);
+
+    const [profileRes] = await Promise.all([
       supabase
         .from('profiles')
         .update({ cefr_level: cefr, updated_at: new Date().toISOString() })
@@ -173,7 +183,7 @@ export async function POST(request: Request) {
           module_id: 'placement_test',
           completed: true,
           quiz_passed: true,
-          best_score: pct,
+          best_score: bestScore,
           updated_at: new Date().toISOString(),
         },
         { onConflict: 'user_id,target_lang,module_id' }
@@ -187,10 +197,19 @@ export async function POST(request: Request) {
         correct_count: correct,
         score_percent: pct,
         estimated_score: estimatedScore,
-        time_spent_seconds: Number(body.timeSpentSeconds) || 0,
-        ai_feedback_json: { cefr, estimatedItp, estimatedIbt },
+        time_spent_seconds: Math.max(0, Math.round(Number(body.timeSpentSeconds) || 0)),
+        ai_feedback_json: {
+          cefr,
+          track: profile.toefl_track,
+          estimatedItp,
+          estimatedIbt,
+        },
       }),
     ]);
+
+    if (profileRes.error) {
+      return NextResponse.json({ error: profileRes.error.message }, { status: 500 });
+    }
 
     return NextResponse.json({
       cefr,
@@ -212,7 +231,7 @@ export async function POST(request: Request) {
   const [cardsRes, attemptsRes] = await Promise.all([
     supabase
       .from('vocab_cards')
-      .select('word, meaning, unit, reps, lapses, due_date, total_reviews, correct_count')
+      .select('word, meaning, unit, reps, interval_days, lapses, due_date, total_reviews, correct_count')
       .eq('user_id', user.id)
       .eq('target_lang', profile.target_lang),
     supabase
@@ -224,12 +243,12 @@ export async function POST(request: Request) {
   ]);
 
   const cards = cardsRes.data || [];
-  const today = todayDateString();
+  const today = resolveClientDate(body.date);
   const totalWords = cards.length;
   const dueCount = cards.filter(
     (c) => String(c.due_date).slice(0, 10) <= today
   ).length;
-  const matureCount = cards.filter((c) => (Number(c.reps) || 0) >= 3).length;
+  const matureCount = cards.filter((c) => (Number(c.interval_days) || 0) >= 21).length;
 
   const hardest = cards
     .filter(

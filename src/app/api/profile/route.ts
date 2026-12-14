@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
+import { getGeminiApiKeys, getGroqApiKeys } from '@/lib/ai/router';
 import { CEFR_LEVELS, SUPPORTED_LANGUAGES, TOEFL_TRACKS } from '@/types/database';
 
 export async function GET() {
@@ -8,12 +9,8 @@ export async function GET() {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const hasGemini = Boolean(
-    process.env.GEMINI_API_KEYS?.trim() || process.env.GEMINI_API_KEY?.trim()
-  );
-  const hasGroq = Boolean(
-    process.env.GROQ_API_KEYS?.trim() || process.env.GROQ_API_KEY?.trim()
-  );
+  const hasGemini = getGeminiApiKeys().length > 0;
+  const hasGroq = getGroqApiKeys().length > 0;
 
   return NextResponse.json({
     profile,

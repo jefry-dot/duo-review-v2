@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import {
   getIntervalPreview,
@@ -9,9 +9,9 @@ import {
 } from '@/lib/sm2';
 import { generateAiJson, hasAnyAiConfigured } from '@/lib/ai/router';
 import { buildReviewQuestionsPrompt } from '@/lib/ai/prompts';
+import { fetchReviewLogsForStats } from '@/lib/review-stats';
 import {
-  addDaysToDate,
-  todayDateString,
+  resolveClientDate,
   type QuestionType,
   type ReviewQuestion,
   type VocabCard,
@@ -168,21 +168,15 @@ export async function GET(request: Request) {
   const summaryOnly = searchParams.get('summary') === '1';
   const mode = searchParams.get('mode') === 'practice' ? 'practice' : 'due';
   const limit = Math.min(25, Math.max(1, Number(searchParams.get('limit')) || 15));
-  const today = todayDateString();
+  const today = resolveClientDate(searchParams.get('date'));
 
-  const [cardsRes, logsRes] = await Promise.all([
+  const [cardsRes, logStats] = await Promise.all([
     supabase
       .from('vocab_cards')
       .select('*')
       .eq('user_id', user.id)
       .eq('target_lang', profile.target_lang),
-    supabase
-      .from('review_logs')
-      .select('review_date')
-      .eq('user_id', user.id)
-      .eq('target_lang', profile.target_lang)
-      .order('review_date', { ascending: false })
-      .limit(200),
+    fetchReviewLogsForStats(supabase, user.id, profile.target_lang, today, false),
   ]);
 
   if (cardsRes.error) {
@@ -199,19 +193,7 @@ export async function GET(request: Request) {
     );
 
   const matureCount = allCards.filter((c) => c.interval_days >= 21).length;
-  const reviewsToday = (logsRes.data || []).filter(
-    (l) => String(l.review_date).slice(0, 10) === today
-  ).length;
-
-  const logDays = new Set(
-    (logsRes.data || []).map((l) => String(l.review_date).slice(0, 10))
-  );
-  let streak = 0;
-  let cur = logDays.has(today) ? today : addDaysToDate(today, -1);
-  while (logDays.has(cur)) {
-    streak++;
-    cur = addDaysToDate(cur, -1);
-  }
+  const { reviewsToday, streak } = logStats;
 
   if (summaryOnly) {
     return NextResponse.json({
@@ -242,8 +224,12 @@ export async function GET(request: Request) {
     });
   }
 
-  // 1. Check Question Bank Cache first (0 AI calls for already-generated cards!)
+  // 1. Check Question Bank Cache first (match BOTH card_id AND current SM-2 stage q_type!)
   const cardIds = sessionCards.map((c) => c.id);
+  const expectedTypeByCardId = new Map<string, QuestionType>(
+    sessionCards.map((c) => [c.id, getStageType(c.reps)])
+  );
+
   const { data: cachedRows } = await supabase
     .from('question_bank')
     .select('*')
@@ -252,14 +238,16 @@ export async function GET(request: Request) {
     .in('card_id', cardIds);
 
   const cachedByCardId = new Map<string, RawAiQuestion>();
-  const usedBankIds: string[] = [];
+  const usedBankRows: Array<{ id: string; times_used: number }> = [];
 
   for (const row of cachedRows || []) {
     const cid = String(row.card_id || '');
-    if (cid && !cachedByCardId.has(cid)) {
+    const rowType = (row.q_type as QuestionType) || 'mc_meaning';
+    const expectedType = expectedTypeByCardId.get(cid);
+    if (cid && expectedType && rowType === expectedType && !cachedByCardId.has(cid)) {
       cachedByCardId.set(cid, {
         id: cid,
-        type: (row.q_type as QuestionType) || 'mc_meaning',
+        type: rowType,
         prompt: String(row.prompt || ''),
         audio: String(row.audio_text || ''),
         sentence: String(row.sentence || ''),
@@ -270,11 +258,14 @@ export async function GET(request: Request) {
         explanation: String(row.explanation || ''),
         cached: true,
       });
-      usedBankIds.push(String(row.id));
+      usedBankRows.push({
+        id: String(row.id),
+        times_used: Number(row.times_used) || 1,
+      });
     }
   }
 
-  // 2. Call AI only for cards missing from question_bank
+  // 2. Call AI only for cards missing a cached question for their current SM-2 stage
   const missingCards = sessionCards.filter((c) => !cachedByCardId.has(c.id));
   const newAiByCardId = new Map<string, RawAiQuestion>();
   let aiError: string | null = null;
@@ -283,6 +274,7 @@ export async function GET(request: Request) {
     try {
       for (let i = 0; i < missingCards.length; i += 8) {
         const chunk = missingCards.slice(i, i + 8);
+        const chunkIds = new Set(chunk.map((c) => c.id));
         const prompt = buildReviewQuestionsPrompt(
           chunk.map((c) => ({
             id: c.id,
@@ -302,19 +294,23 @@ export async function GET(request: Request) {
 
         const toCache = [];
         for (const q of parsed.questions || []) {
-          if (q && q.id && q.answer) {
-            newAiByCardId.set(String(q.id), q);
+          const qid = String(q?.id || '');
+          // Validate card_id belongs to chunk before caching so bad AI IDs never fail batch insert
+          if (q && qid && chunkIds.has(qid) && q.answer) {
+            const resolvedType = expectedTypeByCardId.get(qid) || q.type || 'mc_meaning';
+            const normalizedQ: RawAiQuestion = { ...q, id: qid, type: resolvedType };
+            newAiByCardId.set(qid, normalizedQ);
             toCache.push({
               user_id: user.id,
-              card_id: String(q.id),
+              card_id: qid,
               target_lang: profile.target_lang,
-              q_type: String(q.type || 'mc_meaning'),
+              q_type: resolvedType,
               prompt: String(q.prompt || ''),
               audio_text: String(q.audio || ''),
               sentence: String(q.sentence || ''),
               hint: String(q.hint || ''),
-              options_json: q.options || [],
-              tokens_json: q.tokens || [],
+              options_json: Array.isArray(q.options) ? q.options : [],
+              tokens_json: Array.isArray(q.tokens) ? q.tokens : [],
               answer: String(q.answer || ''),
               explanation: String(q.explanation || ''),
               times_used: 1,
@@ -331,19 +327,19 @@ export async function GET(request: Request) {
     }
   }
 
-  // Increment times_used for cached questions (best-effort)
-  if (usedBankIds.length) {
-    void Promise.all(
-      (cachedRows || [])
-        .filter((r) => usedBankIds.includes(String(r.id)))
-        .map((r) =>
+  // Increment times_used for cached questions via Next.js after() so serverless doesn't drop it
+  if (usedBankRows.length) {
+    after(async () => {
+      await Promise.all(
+        usedBankRows.map((r) =>
           supabase
             .from('question_bank')
-            .update({ times_used: (Number(r.times_used) || 1) + 1 })
+            .update({ times_used: r.times_used + 1 })
             .eq('id', r.id)
             .eq('user_id', user.id)
         )
-    );
+      );
+    });
   }
 
   const questions: ReviewQuestion[] = sessionCards.map((card) => {

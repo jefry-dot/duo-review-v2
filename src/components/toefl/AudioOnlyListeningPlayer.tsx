@@ -68,6 +68,16 @@ export function AudioOnlyListeningPlayer({
   const [savedWords, setSavedWords] = useState<Set<string>>(new Set());
 
   const audioElRef = useRef<HTMLAudioElement | null>(null);
+  const countedPlayRef = useRef(false);
+
+  // Stop browser speechSynthesis cleanly when leaving the Listening tab
+  useEffect(() => {
+    return () => {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
 
   // Build deterministic cache key for this dialogue
   const cacheKey = `toefl_listen_${dialogueTitle}_${turns.map((t) => t.text.slice(0, 12)).join('_')}`;
@@ -138,15 +148,14 @@ export function AudioOnlyListeningPlayer({
   };
 
   useEffect(() => {
-    if (audioUrl && audioElRef.current) {
-      audioElRef.current.playbackRate = speed;
-      audioElRef.current
-        .play()
-        .then(() => {
-          setIsPlaying(true);
-          setPlayCount((c) => c + 1);
-        })
-        .catch(() => undefined);
+    const el = audioElRef.current;
+    if (audioUrl && el) {
+      countedPlayRef.current = false;
+      el.playbackRate = speed;
+      el.play().catch(() => undefined);
+      return () => {
+        el.pause();
+      };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [audioUrl]);
@@ -220,10 +229,10 @@ export function AudioOnlyListeningPlayer({
                 type="button"
                 onClick={() => {
                   if (audioElRef.current) {
+                    countedPlayRef.current = false;
                     audioElRef.current.currentTime = 0;
                     audioElRef.current.playbackRate = speed;
                     void audioElRef.current.play();
-                    setIsPlaying(true);
                   }
                 }}
                 className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-duo-line text-duo-muted hover:border-duo-blue hover:text-duo-text"
@@ -250,9 +259,18 @@ export function AudioOnlyListeningPlayer({
             <audio
               ref={audioElRef}
               src={audioUrl}
-              onEnded={() => setIsPlaying(false)}
+              onEnded={() => {
+                countedPlayRef.current = false;
+                setIsPlaying(false);
+              }}
               onPause={() => setIsPlaying(false)}
-              onPlay={() => setIsPlaying(true)}
+              onPlay={() => {
+                setIsPlaying(true);
+                if (!countedPlayRef.current) {
+                  countedPlayRef.current = true;
+                  setPlayCount((c) => c + 1);
+                }
+              }}
               className="w-full"
               controls
             />

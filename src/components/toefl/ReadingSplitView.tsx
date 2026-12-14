@@ -88,9 +88,9 @@ export function ReadingSplitView({
 
         <div className="space-y-4 text-[15.5px] leading-[1.78] text-duo-text/95">
           {paragraphs.map((p, i) => (
-            <p key={i} className="whitespace-pre-line">
+            <div key={i} className="whitespace-pre-line">
               <FormattedToeflPrompt text={p} />
-            </p>
+            </div>
           ))}
         </div>
       </div>
