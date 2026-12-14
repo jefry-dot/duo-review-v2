@@ -1,8 +1,10 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
+import { ENABLE_MULTILANG } from '@/lib/feature-flags';
 import { getSupabaseEnv } from '@/lib/supabase/config';
 
 const PROTECTED_PREFIXES = [
+  '/home',
   '/review',
   '/learn',
   '/toefl',
@@ -62,10 +64,16 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
+  if (user && !ENABLE_MULTILANG && pathname.startsWith('/russian-write')) {
+    const homeUrl = request.nextUrl.clone();
+    homeUrl.pathname = '/home';
+    return NextResponse.redirect(homeUrl);
+  }
+
   if (user && pathname === '/login') {
-    const reviewUrl = request.nextUrl.clone();
-    reviewUrl.pathname = '/review';
-    return NextResponse.redirect(reviewUrl);
+    const homeUrl = request.nextUrl.clone();
+    homeUrl.pathname = '/home';
+    return NextResponse.redirect(homeUrl);
   }
 
   return supabaseResponse;

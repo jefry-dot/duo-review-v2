@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { generateAiJson } from '@/lib/ai/router';
 import { buildToeflDrillPrompt } from '@/lib/ai/prompts';
+import { markDailyMissionSlot } from '@/lib/missions';
 
 type DrillSection = 'structure' | 'error' | 'vocab' | 'reading' | 'listening';
 
@@ -74,6 +75,8 @@ export async function POST(request: Request) {
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
+
+    await markDailyMissionSlot(supabase, user.id, 'English', 'drill_done');
 
     return NextResponse.json({
       attempt: data,

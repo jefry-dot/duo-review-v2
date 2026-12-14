@@ -8,6 +8,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { resolveActiveTargetLang } from '@/lib/feature-flags';
 import { todayDateString, type UserProfile } from '@/types/database';
 
 interface AppContextValue {
@@ -41,10 +42,14 @@ export function AppProvider({
     base: UserProfile;
     patch: Partial<UserProfile>;
   }>({ base: initialProfile, patch: {} });
-  const profile: UserProfile =
+  const rawProfile: UserProfile =
     localPatch.base === initialProfile
       ? { ...initialProfile, ...localPatch.patch }
       : initialProfile;
+  const profile: UserProfile = {
+    ...rawProfile,
+    target_lang: resolveActiveTargetLang(rawProfile.target_lang),
+  };
 
   const [streak, setStreak] = useState<number>(initialStreak);
   const [todaySeconds, setTodaySeconds] = useState<number>(initialTodaySeconds);

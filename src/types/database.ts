@@ -1,5 +1,6 @@
 export type CefrLevel = 'A1' | 'A2' | 'B1' | 'B2' | 'C1';
 export type ToeflTrack = 'ITP' | 'IBT';
+export type LearningTrack = 'general' | 'toefl' | 'both';
 
 export interface UserProfile {
   id: string;
@@ -10,6 +11,11 @@ export interface UserProfile {
   cefr_level: CefrLevel;
   toefl_track: ToeflTrack;
   daily_goal_minutes: number;
+  learning_track?: LearningTrack | null;
+  target_score?: number | null;
+  target_date?: string | null;
+  rest_tokens?: number;
+  perfect_days_streak?: number;
   created_at?: string;
   updated_at?: string;
 }
@@ -25,6 +31,8 @@ export interface VocabCard {
   example_translation: string;
   unit: string;
   notes: string;
+  source_module?: string;
+  grammar_tag?: string;
   reps: number;
   ef: number;
   interval_days: number;
@@ -135,6 +143,120 @@ export const LANGS_VOICE: Record<string, string> = {
 export const SUPPORTED_LANGUAGES = Object.keys(LANGS_VOICE);
 export const CEFR_LEVELS: CefrLevel[] = ['A1', 'A2', 'B1', 'B2', 'C1'];
 export const TOEFL_TRACKS: ToeflTrack[] = ['ITP', 'IBT'];
+export const LEARNING_TRACKS: LearningTrack[] = ['general', 'toefl', 'both'];
+
+export interface DailyMissionRow {
+  id: string;
+  user_id: string;
+  target_lang: string;
+  mission_date: string;
+  review_done: boolean;
+  drill_done: boolean;
+  output_done: boolean;
+  rest_day_used: boolean;
+  rest_reward_claimed?: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface ErrorPatternRow {
+  id: string;
+  user_id: string;
+  target_lang: string;
+  grammar_tag: string;
+  source_module: string;
+  mistake_count: number;
+  last_example: string;
+  last_seen_at: string;
+}
+
+export interface SuggestedVocabCard {
+  word: string;
+  meaning: string;
+  ipa?: string;
+  example?: string;
+  exampleTranslation?: string;
+  notes?: string;
+  grammarTag?: string;
+}
+
+export interface ReadinessResult {
+  overall: number;
+  statusLabel: string;
+  daysRemaining: number | null;
+  components: {
+    memory: number;
+    curriculum: number;
+    accuracy: number;
+    consistency: number;
+  };
+}
+
+
+export interface LessonCheckpointRow {
+  id: string;
+  user_id: string;
+  target_lang: string;
+  lesson_key: string;
+  module_id: string;
+  lesson_title: string;
+  current_step: 2 | 3;
+  slide_idx: number;
+  quiz_idx: number;
+  quiz_score: number;
+  payload_json: Record<string, unknown>;
+  updated_at: string;
+}
+
+export interface MemoryRadarSummary {
+  stable: number;
+  fading: number;
+  critical: number;
+  overdueCount: number;
+  rescueRecommended: boolean;
+}
+
+export interface ToeflMockQuestion {
+  id: string;
+  section: 'structure' | 'error' | 'vocab' | 'reading';
+  skillTag: string;
+  passageSnippet?: string;
+  question: string;
+  options: string[];
+  answer: string;
+  trick: string;
+  vocabToSave?: {
+    word: string;
+    ipa?: string;
+    meaning: string;
+    example?: string;
+    notes?: string;
+  } | null;
+}
+
+export interface ToeflMockSectionScore {
+  section: string;
+  correct: number;
+  total: number;
+  percent: number;
+}
+
+export interface ToeflMockScoreSummary {
+  track: ToeflTrack;
+  totalCorrect: number;
+  totalQuestions: number;
+  overallPercent: number;
+  estimatedScore: number;
+  scoreScaleLabel: string;
+  sectionScores: ToeflMockSectionScore[];
+  weakestSkills: Array<{
+    skillTag: string;
+    missed: number;
+    total: number;
+    accuracy: number;
+  }>;
+  nextActionTip: string;
+}
 
 export function todayDateString(): string {
   const d = new Date();

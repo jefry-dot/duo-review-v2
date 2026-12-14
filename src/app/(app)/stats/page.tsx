@@ -2,12 +2,22 @@
 
 import React, { useEffect, useState } from 'react';
 import { useAppContext } from '@/components/providers/AppContext';
-import { formatStudyDuration, todayDateString } from '@/types/database';
+import {
+  formatStudyDuration,
+  todayDateString,
+  type ErrorPatternRow,
+  type ReadinessResult,
+} from '@/types/database';
 
 interface StatsPayload {
   targetLang: string;
   cefrLevel: string;
   toeflTrack: string;
+  learningTrack?: string | null;
+  targetScore?: number | null;
+  targetDate?: string | null;
+  readiness?: ReadinessResult;
+  errorPatterns?: ErrorPatternRow[];
   totalWords: number;
   dueToday: number;
   newWords: number;
@@ -55,6 +65,8 @@ const SECTION_LABELS: Record<string, string> = {
   writing: '✍️ TOEFL Writing',
   speaking: '🎙️ Speaking Eval',
   shadowing: '🗣️ Shadowing Lab',
+  mock_itp: '⚡ Mini Mock ITP',
+  mock_ibt: '⚡ Mini Mock iBT',
   placement: '🎯 Placement Test',
 };
 
@@ -196,6 +208,69 @@ export default function StatsPage() {
         </div>
       </div>
 
+      {/* Exam Readiness Gauge & Countdown */}
+      {stats.readiness && (
+        <div className="duo-card p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-black text-duo-text">
+                🎯 Exam &amp; English Readiness Index
+              </h2>
+              <p className="text-xs text-duo-muted">
+                Gabungan retensi SM-2, cakupan modul, akurasi 7 hari, dan konsistensi belajar
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              {stats.targetScore && (
+                <span className="rounded-lg border border-duo-yellow/40 bg-duo-yellow/10 px-2.5 py-1 text-xs font-extrabold text-duo-yellow">
+                  Target: {stats.targetScore}
+                </span>
+              )}
+              {stats.readiness.daysRemaining !== null && (
+                <span className="rounded-lg border border-duo-blue/40 bg-duo-blue/10 px-2.5 py-1 text-xs font-extrabold text-duo-blue">
+                  {stats.readiness.daysRemaining >= 0
+                    ? `H-${stats.readiness.daysRemaining}`
+                    : 'Target lewat'}
+                </span>
+              )}
+              <div className="text-right">
+                <div className="text-2xl font-black text-duo-green tabular-nums">
+                  {stats.readiness.overall}%
+                </div>
+                <div className="text-[10px] font-bold text-duo-muted uppercase">
+                  {stats.readiness.statusLabel}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {[
+              { label: 'Memori SM-2', val: stats.readiness.components.memory, color: 'bg-duo-green' },
+              { label: 'Kurikulum', val: stats.readiness.components.curriculum, color: 'bg-duo-blue' },
+              { label: 'Akurasi', val: stats.readiness.components.accuracy, color: 'bg-duo-yellow' },
+              { label: 'Konsistensi', val: stats.readiness.components.consistency, color: 'bg-duo-green' },
+            ].map((item) => (
+              <div
+                key={item.label}
+                className="rounded-xl border border-duo-line bg-duo-bg p-3"
+              >
+                <div className="flex items-center justify-between text-xs font-extrabold">
+                  <span className="text-duo-muted">{item.label}</span>
+                  <span className="text-duo-text">{item.val}%</span>
+                </div>
+                <div className="mt-2 h-2 overflow-hidden rounded-full bg-duo-line">
+                  <div
+                    className={`h-full rounded-full ${item.color}`}
+                    style={{ width: `${Math.max(4, item.val)}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* 7-Day Review Forecast */}
       <div className="duo-card p-5 sm:p-6">
         <h2 className="text-base font-black text-duo-text">
@@ -289,6 +364,45 @@ export default function StatsPage() {
           </div>
         )}
       </div>
+
+      {/* Top L1 & Grammar Error Patterns */}
+      {stats.errorPatterns && stats.errorPatterns.length > 0 && (
+        <div className="duo-card p-5 sm:p-6">
+          <h2 className="text-base font-black text-duo-text">
+            ⚠️ Pola Kesalahan Berulang (Indo L1 &amp; Grammar)
+          </h2>
+          <p className="mt-0.5 text-xs text-duo-muted">
+            Otomatis direkam dari latihan TOEFL, Writing Lab, dan Speaking Studio
+          </p>
+          <div className="mt-3 divide-y divide-duo-line">
+            {stats.errorPatterns.map((ep) => (
+              <div
+                key={ep.id}
+                className="flex items-center justify-between gap-3 py-2.5"
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-extrabold text-duo-text">
+                      {ep.grammar_tag}
+                    </span>
+                    <span className="rounded bg-duo-card-sub px-1.5 py-0.5 text-[10px] font-bold text-duo-muted uppercase">
+                      {ep.source_module}
+                    </span>
+                  </div>
+                  {ep.last_example && (
+                    <div className="mt-0.5 truncate text-xs text-duo-muted">
+                      {ep.last_example}
+                    </div>
+                  )}
+                </div>
+                <span className="shrink-0 rounded-lg bg-duo-red/15 px-2.5 py-1 text-xs font-extrabold text-duo-red">
+                  {ep.mistake_count}x
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Hardest Words */}
       <div className="duo-card p-5 sm:p-6">

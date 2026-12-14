@@ -6,6 +6,7 @@ import { ExamCountdownTimer } from './ExamCountdownTimer';
 import { playSoundFx, speakBrowser } from '@/lib/audio-fx';
 import { useToast } from '@/components/providers/ToastProvider';
 import type { ToeflVocabSave } from './ReadingSplitView';
+import type { SuggestedVocabCard } from '@/types/database';
 
 interface WritingPromptItem {
   id: string;
@@ -30,6 +31,7 @@ interface WritingEvaluation {
     original: string;
     corrected: string;
     reason: string;
+    grammarTag?: string;
   }>;
   upgradedVocabulary: Array<{
     basic: string;
@@ -37,6 +39,7 @@ interface WritingEvaluation {
     ipa?: string;
     meaning: string;
   }>;
+  suggestedCards?: SuggestedVocabCard[];
   nativeBand5Rewrite: string;
 }
 
@@ -92,6 +95,7 @@ export function WritingEditor({ timedMode, onSaveVocab }: WritingEditorProps) {
         return;
       }
       setEvaluation(data.evaluation as WritingEvaluation);
+      setSavedUpgrades(new Set());
       playSoundFx('complete');
       toast('Esai dinilai & skor tersimpan ke Statistik! 🎉');
     } catch {
@@ -137,6 +141,7 @@ export function WritingEditor({ timedMode, onSaveVocab }: WritingEditorProps) {
               onClick={() => {
                 setSelectedIdx(idx);
                 setEvaluation(null);
+                setSavedUpgrades(new Set());
                 elapsedRef.current = 0;
               }}
               className={`shrink-0 rounded-full border-2 px-3 py-1 text-xs font-extrabold transition ${
@@ -259,6 +264,11 @@ export function WritingEditor({ timedMode, onSaveVocab }: WritingEditorProps) {
                     key={i}
                     className="rounded-xl border border-duo-line bg-duo-bg p-3.5 text-sm leading-relaxed"
                   >
+                    {fix.grammarTag && (
+                      <span className="mb-1 inline-block rounded bg-duo-yellow/15 px-2 py-0.5 text-[10px] font-extrabold text-duo-yellow">
+                        {fix.grammarTag}
+                      </span>
+                    )}
                     <div className="text-duo-red line-through">
                       {fix.original}
                     </div>
@@ -306,6 +316,8 @@ export function WritingEditor({ timedMode, onSaveVocab }: WritingEditorProps) {
                             ipa: u.ipa || '',
                             meaning: u.meaning,
                             notes: `TOEFL Academic upgrade for "${u.basic}"`,
+                            sourceModule: 'writing',
+                            grammarTag: 'Academic Vocab',
                           },
                           'TOEFL Writing Upgrades'
                         );
@@ -327,6 +339,74 @@ export function WritingEditor({ timedMode, onSaveVocab }: WritingEditorProps) {
                     </button>
                   </div>
                 ))}
+              </div>
+            )}
+
+            {/* Suggested Mistake-to-SM2 Cards */}
+            {evaluation.suggestedCards && evaluation.suggestedCards.length > 0 && (
+              <div className="mt-5 space-y-2">
+                <h4 className="text-sm font-black text-duo-green">
+                  📌 Kartu SM-2 Rekomendasi (Dari Kesalahan Esaimu)
+                </h4>
+                {evaluation.suggestedCards.map((card, i) => {
+                  const key = `sug_${card.word}_${i}`;
+                  return (
+                    <div
+                      key={key}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-duo-green/35 bg-duo-bg p-3 text-sm"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <b className="text-duo-text">{card.word}</b>{' '}
+                        {card.ipa && (
+                          <span className="font-mono text-xs text-duo-blue">
+                            {card.ipa}
+                          </span>
+                        )}{' '}
+                        <span className="text-xs text-duo-muted">
+                          = {card.meaning}
+                        </span>
+                        {card.example && (
+                          <div className="mt-0.5 text-xs italic text-duo-muted">
+                            “{card.example}”
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={savedUpgrades.has(key)}
+                        onClick={async () => {
+                          const ok = await onSaveVocab(
+                            {
+                              word: card.word,
+                              ipa: card.ipa || '',
+                              meaning: card.meaning,
+                              example: card.example || '',
+                              exampleTranslation: card.exampleTranslation || '',
+                              notes: card.notes || 'TOEFL Writing Mistake-to-SM2',
+                              sourceModule: 'writing',
+                              grammarTag: card.grammarTag || 'Writing Grammar',
+                            },
+                            'TOEFL Writing Mistake Bank'
+                          );
+                          if (ok) {
+                            setSavedUpgrades((p) => new Set(p).add(key));
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-duo-green/60 bg-duo-green/12 px-2.5 py-1 text-xs font-extrabold text-duo-green"
+                      >
+                        {savedUpgrades.has(key) ? (
+                          <>
+                            <Check className="h-3.5 w-3.5" /> Tersimpan
+                          </>
+                        ) : (
+                          <>
+                            <BookmarkPlus className="h-3.5 w-3.5" /> Simpan ke SM-2
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             )}
 

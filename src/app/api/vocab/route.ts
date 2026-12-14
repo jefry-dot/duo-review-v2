@@ -3,7 +3,8 @@ import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { parseV1VocabCsv } from '@/lib/csv-import';
 import { generateAiJson, hasAnyAiConfigured } from '@/lib/ai/router';
 import { buildEnrichWordsPrompt } from '@/lib/ai/prompts';
-import { resolveClientDate, SUPPORTED_LANGUAGES } from '@/types/database';
+import { resolveActiveTargetLang } from '@/lib/feature-flags';
+import { resolveClientDate } from '@/types/database';
 
 interface IncomingWordItem {
   word: string;
@@ -14,6 +15,10 @@ interface IncomingWordItem {
   exampleTranslation?: string;
   example_translation?: string;
   notes?: string;
+  source_module?: string;
+  sourceModule?: string;
+  grammar_tag?: string;
+  grammarTag?: string;
 }
 
 interface EnrichedItem {
@@ -33,10 +38,7 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const langParam = searchParams.get('lang');
-  const targetLang =
-    langParam && SUPPORTED_LANGUAGES.includes(langParam)
-      ? langParam
-      : profile.target_lang;
+  const targetLang = resolveActiveTargetLang(langParam || profile.target_lang);
 
   const { data, error } = await supabase
     .from('vocab_cards')
@@ -70,9 +72,7 @@ export async function POST(request: Request) {
 
   const mode = String(body.mode || 'bulk');
   const requestedLang = String(body.targetLang || profile.target_lang).trim();
-  const targetLang = SUPPORTED_LANGUAGES.includes(requestedLang)
-    ? requestedLang
-    : profile.target_lang;
+  const targetLang = resolveActiveTargetLang(requestedLang);
 
   // MODE 1: Import CSV from Duo-Review V1 Google Sheets
   if (mode === 'csv') {
@@ -175,6 +175,12 @@ export async function POST(request: Request) {
 
   // MODE 3: Bulk / Structured Add Words (ported from V1 VocabService.gs + IPA)
   const unit = String(body.unit || '').trim();
+  const defaultSourceModule = String(
+    body.source_module || body.sourceModule || 'manual'
+  ).trim().slice(0, 40);
+  const defaultGrammarTag = String(
+    body.grammar_tag || body.grammarTag || ''
+  ).trim().slice(0, 64);
   const useAI = body.useAI !== false;
 
   let items: IncomingWordItem[] = [];
@@ -189,6 +195,12 @@ export async function POST(request: Request) {
           x.exampleTranslation || x.example_translation || ''
         ).trim(),
         notes: String(x.notes || '').trim(),
+        source_module: String(
+          x.source_module || x.sourceModule || defaultSourceModule
+        ).trim().slice(0, 40),
+        grammar_tag: String(
+          x.grammar_tag || x.grammarTag || defaultGrammarTag
+        ).trim().slice(0, 64),
       }))
       .filter((i) => i.word);
   } else {
@@ -302,6 +314,8 @@ export async function POST(request: Request) {
       example_translation: i.exampleTranslation || '',
       unit,
       notes: i.notes || '',
+      source_module: i.source_module || defaultSourceModule,
+      grammar_tag: i.grammar_tag || defaultGrammarTag,
       reps: 0,
       ef: 2.5,
       interval_days: 0,

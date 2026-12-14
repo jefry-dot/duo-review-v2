@@ -1,9 +1,10 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Sparkles, Timer, Volume2 } from 'lucide-react';
+import { BookmarkPlus, Check, Sparkles, Timer, Volume2 } from 'lucide-react';
 import { AudioRecorder } from './AudioRecorder';
 import { useToast } from '@/components/providers/ToastProvider';
+import { todayDateString, type SuggestedVocabCard } from '@/types/database';
 import {
   getCachedTtsAudio,
   playSoundFx,
@@ -62,7 +63,9 @@ interface FullSpeakingEval {
     spoken: string;
     natural: string;
     reason: string;
+    grammarTag?: string;
   }>;
+  suggestedCards?: SuggestedVocabCard[];
   nativeVersion: string;
   coachSummary: string;
 }
@@ -78,6 +81,7 @@ export function ToeflSpeakingDrill() {
   const [isRecording, setIsRecording] = useState(false);
   const [evaluation, setEvaluation] = useState<FullSpeakingEval | null>(null);
   const [playingNative, setPlayingNative] = useState(false);
+  const [savedKeys, setSavedKeys] = useState<Set<string>>(new Set());
   const nativeAudioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
@@ -133,6 +137,7 @@ export function ToeflSpeakingDrill() {
         return;
       }
       setEvaluation(data.evaluation as FullSpeakingEval);
+      setSavedKeys(new Set());
       playSoundFx('complete');
       toast('Analisis pronunciation & grammar selesai! 🎉');
     } catch {
@@ -184,6 +189,49 @@ export function ToeflSpeakingDrill() {
     }
     speakBrowser(evaluation.nativeVersion, 'English', 0.94);
     setPlayingNative(false);
+  };
+
+  const saveMistakeCard = async (
+    key: string,
+    item: {
+      word: string;
+      meaning: string;
+      ipa_phonetics?: string;
+      example?: string;
+      exampleTranslation?: string;
+      notes?: string;
+      grammar_tag?: string;
+    }
+  ) => {
+    try {
+      const res = await fetch('/api/vocab', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'bulk',
+          targetLang: 'English',
+          unit: 'Speaking Mistake Bank',
+          source_module: 'speaking',
+          grammar_tag: item.grammar_tag || 'Speaking',
+          useAI: !item.meaning,
+          date: todayDateString(),
+          items: [item],
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setSavedKeys((prev) => new Set(prev).add(key));
+        toast(
+          (data.added ?? 0) > 0
+            ? `"${item.word}" masuk ke antrean SM-2 Review! ✅`
+            : `"${item.word}" sudah ada di SM-2 Review.`
+        );
+      } else {
+        toast(data.error || 'Gagal menyimpan kartu.');
+      }
+    } catch {
+      toast('Gagal menghubungi server.');
+    }
   };
 
   return (
@@ -377,20 +425,46 @@ export function ToeflSpeakingDrill() {
               {evaluation.pronunciationIssues.map((p, i) => (
                 <div
                   key={i}
-                  className="rounded-xl border border-duo-line bg-duo-bg p-3 text-sm"
+                  className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-duo-line bg-duo-bg p-3 text-sm"
                 >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <b className="text-duo-text">{p.word}</b>
-                    <span className="font-mono text-xs text-duo-blue">
-                      {p.correctIpa}
-                    </span>
-                    {p.heardAs && (
-                      <span className="text-xs text-duo-red">
-                        (terdengar: “{p.heardAs}”)
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <b className="text-duo-text">{p.word}</b>
+                      <span className="font-mono text-xs text-duo-blue">
+                        {p.correctIpa}
                       </span>
-                    )}
+                      {p.heardAs && (
+                        <span className="text-xs text-duo-red">
+                          (terdengar: “{p.heardAs}”)
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-1 text-xs text-duo-muted">💡 {p.tip}</div>
                   </div>
-                  <div className="mt-1 text-xs text-duo-muted">💡 {p.tip}</div>
+                  <button
+                    type="button"
+                    disabled={savedKeys.has(`pron_${p.word}`)}
+                    onClick={() =>
+                      void saveMistakeCard(`pron_${p.word}`, {
+                        word: p.word,
+                        meaning: `Latih pengucapan (${p.correctIpa || 'IPA'})`,
+                        ipa_phonetics: p.correctIpa || '',
+                        notes: `Pronunciation tip: ${p.tip}`,
+                        grammar_tag: 'Pronunciation',
+                      })
+                    }
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-duo-green/60 bg-duo-green/12 px-2.5 py-1 text-xs font-extrabold text-duo-green"
+                  >
+                    {savedKeys.has(`pron_${p.word}`) ? (
+                      <>
+                        <Check className="h-3.5 w-3.5" /> Tersimpan
+                      </>
+                    ) : (
+                      <>
+                        <BookmarkPlus className="h-3.5 w-3.5" /> SM-2
+                      </>
+                    )}
+                  </button>
                 </div>
               ))}
             </div>
@@ -405,15 +479,109 @@ export function ToeflSpeakingDrill() {
               {evaluation.grammarCorrections.map((g, i) => (
                 <div
                   key={i}
-                  className="rounded-xl border border-duo-line bg-duo-bg p-3 text-sm"
+                  className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-duo-line bg-duo-bg p-3 text-sm"
                 >
-                  <div className="text-duo-red line-through">{g.spoken}</div>
-                  <div className="mt-0.5 font-bold text-duo-green">
-                    → {g.natural}
+                  <div className="min-w-0 flex-1">
+                    {g.grammarTag && (
+                      <span className="mb-1 inline-block rounded bg-duo-yellow/15 px-2 py-0.5 text-[10px] font-extrabold text-duo-yellow">
+                        {g.grammarTag}
+                      </span>
+                    )}
+                    <div className="text-duo-red line-through">{g.spoken}</div>
+                    <div className="mt-0.5 font-bold text-duo-green">
+                      → {g.natural}
+                    </div>
+                    <div className="mt-1 text-xs text-duo-muted">💡 {g.reason}</div>
                   </div>
-                  <div className="mt-1 text-xs text-duo-muted">💡 {g.reason}</div>
+                  <button
+                    type="button"
+                    disabled={savedKeys.has(`gram_${i}`)}
+                    onClick={() =>
+                      void saveMistakeCard(`gram_${i}`, {
+                        word: g.natural,
+                        meaning: g.reason,
+                        example: g.natural,
+                        notes: `Koreksi dari: "${g.spoken}"`,
+                        grammar_tag: g.grammarTag || 'Spoken Grammar',
+                      })
+                    }
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-duo-green/60 bg-duo-green/12 px-2.5 py-1 text-xs font-extrabold text-duo-green"
+                  >
+                    {savedKeys.has(`gram_${i}`) ? (
+                      <>
+                        <Check className="h-3.5 w-3.5" /> Tersimpan
+                      </>
+                    ) : (
+                      <>
+                        <BookmarkPlus className="h-3.5 w-3.5" /> SM-2
+                      </>
+                    )}
+                  </button>
                 </div>
               ))}
+            </div>
+          )}
+
+          {/* Piggyback Suggested SM-2 Cards (0 extra AI calls) */}
+          {evaluation.suggestedCards && evaluation.suggestedCards.length > 0 && (
+            <div className="space-y-2">
+              <h4 className="text-sm font-black text-duo-green">
+                📌 Kartu Rekomendasi SM-2 (Dari Sesimu)
+              </h4>
+              {evaluation.suggestedCards.map((card, i) => {
+                const k = `sug_${card.word}_${i}`;
+                return (
+                  <div
+                    key={k}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-duo-green/35 bg-duo-bg p-3 text-sm"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <b className="text-duo-text">{card.word}</b>
+                        {card.ipa && (
+                          <span className="font-mono text-xs text-duo-blue">
+                            {card.ipa}
+                          </span>
+                        )}
+                        <span className="text-xs text-duo-muted">
+                          = {card.meaning}
+                        </span>
+                      </div>
+                      {card.example && (
+                        <div className="mt-1 text-xs italic text-duo-muted">
+                          “{card.example}”
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={savedKeys.has(k)}
+                      onClick={() =>
+                        void saveMistakeCard(k, {
+                          word: card.word,
+                          meaning: card.meaning,
+                          ipa_phonetics: card.ipa || '',
+                          example: card.example || '',
+                          exampleTranslation: card.exampleTranslation || '',
+                          notes: card.notes || 'Speaking Mistake-to-SM2',
+                          grammar_tag: card.grammarTag || 'Speaking',
+                        })
+                      }
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-duo-green/60 bg-duo-green/12 px-2.5 py-1 text-xs font-extrabold text-duo-green"
+                    >
+                      {savedKeys.has(k) ? (
+                        <>
+                          <Check className="h-3.5 w-3.5" /> Tersimpan
+                        </>
+                      ) : (
+                        <>
+                          <BookmarkPlus className="h-3.5 w-3.5" /> Simpan ke SM-2
+                        </>
+                      )}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           )}
 

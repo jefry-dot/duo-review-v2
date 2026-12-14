@@ -8,6 +8,7 @@ import { createClient } from '@/lib/supabase/client';
 import { useAppContext } from '@/components/providers/AppContext';
 import { useToast } from '@/components/providers/ToastProvider';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
+import { ENABLE_MULTILANG } from '@/lib/feature-flags';
 import { formatStudyDuration } from '@/types/database';
 
 interface NavItem {
@@ -28,10 +29,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
-  const isRussian = profile.target_lang === 'Russian';
-  const isEnglish = profile.target_lang === 'English';
+  const isRussian = ENABLE_MULTILANG && profile.target_lang === 'Russian';
+  const isEnglish = !ENABLE_MULTILANG || profile.target_lang === 'English';
 
   const navItems: NavItem[] = [
+    { href: '/home', emoji: '🏠', label: 'Today Hub' },
     { href: '/review', emoji: '🧠', label: 'Review' },
     {
       href: '/learn',
@@ -99,7 +101,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </button>
 
           <Link
-            href="/review"
+            href="/home"
             className="flex items-center gap-1.5 text-base font-black tracking-tight text-duo-text lg:text-xl"
           >
             <span className="text-xl lg:text-2xl">🦉</span>
@@ -111,16 +113,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
-          {/* Active Language Pill */}
+          {/* Active Language / Track Pill */}
           <Link
             href="/settings"
-            title="Ganti bahasa target di Setelan"
+            title={
+              ENABLE_MULTILANG
+                ? 'Ganti bahasa target di Setelan'
+                : 'Atur level CEFR & track TOEFL di Setelan'
+            }
             className="hidden items-center gap-1 rounded-full border border-duo-line bg-duo-card-sub px-2.5 py-1 text-xs font-extrabold text-duo-muted transition hover:border-duo-blue hover:text-duo-text md:inline-flex"
           >
             <span>{isRussian ? '🇷🇺' : isEnglish ? '🇬🇧' : '🌍'}</span>
             <span>{profile.target_lang}</span>
             <span className="text-[10px] text-duo-blue">
-              ({profile.cefr_level})
+              ({profile.cefr_level}
+              {!ENABLE_MULTILANG ? ` · ${profile.toefl_track}` : ''})
             </span>
           </Link>
 

@@ -11,7 +11,10 @@ export interface ToeflVocabSave {
   ipa?: string;
   meaning: string;
   example?: string;
+  exampleTranslation?: string;
   notes?: string;
+  sourceModule?: string;
+  grammarTag?: string;
 }
 
 export interface ToeflQuestionItem {

@@ -1,6 +1,9 @@
 import { after, NextResponse } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import {
+  buildSoftReschedulePlan,
+  computeCardPriorityScore,
+  computeMemoryRadar,
   getIntervalPreview,
   getStageType,
   MC_TYPES,
@@ -166,7 +169,13 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const summaryOnly = searchParams.get('summary') === '1';
-  const mode = searchParams.get('mode') === 'practice' ? 'practice' : 'due';
+  const rawMode = searchParams.get('mode');
+  const mode: 'due' | 'practice' | 'rescue' =
+    rawMode === 'practice'
+      ? 'practice'
+      : rawMode === 'rescue'
+        ? 'rescue'
+        : 'due';
   const limit = Math.min(25, Math.max(1, Number(searchParams.get('limit')) || 15));
   const today = resolveClientDate(searchParams.get('date'));
 
@@ -195,14 +204,18 @@ export async function GET(request: Request) {
   const matureCount = allCards.filter((c) => c.interval_days >= 21).length;
   const { reviewsToday, streak } = logStats;
 
+  const memoryRadar = computeMemoryRadar(allCards, today);
+
   if (summaryOnly) {
     return NextResponse.json({
       targetLang: profile.target_lang,
       totalWords: allCards.length,
       dueToday: dueCards.length,
+      overdueCount: memoryRadar.overdueCount,
       mature: matureCount,
       reviewsToday,
       streak,
+      memoryRadar,
     });
   }
 
@@ -211,7 +224,16 @@ export async function GET(request: Request) {
       ? dueCards
           .concat(shuffleArray(allCards.filter((c) => String(c.due_date).slice(0, 10) > today)))
           .slice(0, limit)
-      : dueCards.slice(0, limit);
+      : mode === 'rescue'
+        ? dueCards
+            .slice()
+            .sort(
+              (a, b) =>
+                computeCardPriorityScore(b, today) -
+                computeCardPriorityScore(a, today)
+            )
+            .slice(0, Math.min(limit, 12))
+        : dueCards.slice(0, limit);
 
   if (!sessionCards.length) {
     return NextResponse.json({
@@ -365,5 +387,94 @@ export async function GET(request: Request) {
     mode,
     aiUsed: cachedByCardId.size > 0 || newAiByCardId.size > 0,
     aiError,
+  });
+}
+
+/**
+ * POST /api/review/session
+ * action: 'soft-reschedule' -> Keeps top 12 highest-priority due cards for today
+ * and gently spreads the remaining backlog across the next 1..4 days without changing SM-2 reps/ef.
+ */
+export async function POST(request: Request) {
+  const { supabase, user, profile, isConfigured } =
+    await getAuthenticatedContext();
+  if (!isConfigured || !user || !profile) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  let body: { action?: string; date?: string; keepCount?: number } = {};
+  try {
+    body = (await request.json()) as typeof body;
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
+  }
+
+  if (body.action !== 'soft-reschedule') {
+    return NextResponse.json({ error: 'Unknown action' }, { status: 400 });
+  }
+
+  const today = resolveClientDate(body.date);
+  const keepCount = Math.min(20, Math.max(8, Number(body.keepCount) || 12));
+
+  const { data: cards, error } = await supabase
+    .from('vocab_cards')
+    .select('id, due_date, interval_days, ef, lapses, reps, total_reviews')
+    .eq('user_id', user.id)
+    .eq('target_lang', profile.target_lang)
+    .lte('due_date', today);
+
+  if (error) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  const dueCards = (cards || []) as Array<{
+    id: string;
+    due_date: string;
+    interval_days: number;
+    ef: number;
+    lapses: number;
+    reps: number;
+    total_reviews: number;
+  }>;
+
+  const plan = buildSoftReschedulePlan(dueCards, today, keepCount);
+  if (plan.length === 0) {
+    return NextResponse.json({
+      ok: true,
+      rescheduledCount: 0,
+      keptToday: dueCards.length,
+    });
+  }
+
+  // Group updates by target date so we only run 2–4 batch UPDATE queries!
+  const idsByDate = new Map<string, string[]>();
+  for (const item of plan) {
+    const arr = idsByDate.get(item.nextDueDate) || [];
+    arr.push(item.id);
+    idsByDate.set(item.nextDueDate, arr);
+  }
+
+  const batchResults = await Promise.all(
+    Array.from(idsByDate.entries()).map(([nextDate, ids]) =>
+      supabase
+        .from('vocab_cards')
+        .update({ due_date: nextDate })
+        .eq('user_id', user.id)
+        .in('id', ids)
+    )
+  );
+  const failedBatch = batchResults.find((r) => r.error);
+  if (failedBatch?.error) {
+    return NextResponse.json(
+      { error: failedBatch.error.message },
+      { status: 500 }
+    );
+  }
+
+  return NextResponse.json({
+    ok: true,
+    rescheduledCount: plan.length,
+    keptToday: Math.min(keepCount, dueCards.length),
+    spreadDays: idsByDate.size,
   });
 }

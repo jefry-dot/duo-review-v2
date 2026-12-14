@@ -1,7 +1,13 @@
 import { NextResponse } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { getGeminiApiKeys, getGroqApiKeys } from '@/lib/ai/router';
-import { CEFR_LEVELS, SUPPORTED_LANGUAGES, TOEFL_TRACKS } from '@/types/database';
+import { ENABLE_MULTILANG, resolveActiveTargetLang } from '@/lib/feature-flags';
+import {
+  CEFR_LEVELS,
+  LEARNING_TRACKS,
+  SUPPORTED_LANGUAGES,
+  TOEFL_TRACKS,
+} from '@/types/database';
 
 export async function GET() {
   const { profile, user, isConfigured } = await getAuthenticatedContext();
@@ -40,6 +46,7 @@ export async function PATCH(request: Request) {
   };
 
   if (
+    ENABLE_MULTILANG &&
     typeof body.target_lang === 'string' &&
     SUPPORTED_LANGUAGES.includes(body.target_lang.trim())
   ) {
@@ -64,6 +71,25 @@ export async function PATCH(request: Request) {
     const mins = Math.min(240, Math.max(5, Math.round(body.daily_goal_minutes)));
     updates.daily_goal_minutes = mins;
   }
+  if (
+    typeof body.learning_track === 'string' &&
+    (LEARNING_TRACKS as string[]).includes(body.learning_track)
+  ) {
+    updates.learning_track = body.learning_track;
+  }
+  if (body.target_score === null || body.target_score === '') {
+    updates.target_score = null;
+  } else if (typeof body.target_score === 'number' && Number.isFinite(body.target_score)) {
+    updates.target_score = Math.min(677, Math.max(10, Math.round(body.target_score)));
+  }
+  if (body.target_date === null || body.target_date === '') {
+    updates.target_date = null;
+  } else if (
+    typeof body.target_date === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(body.target_date.trim())
+  ) {
+    updates.target_date = body.target_date.trim();
+  }
 
   const { data, error } = await supabase
     .from('profiles')
@@ -77,6 +103,10 @@ export async function PATCH(request: Request) {
   }
 
   return NextResponse.json({
-    profile: { ...data, email: user.email },
+    profile: {
+      ...data,
+      target_lang: resolveActiveTargetLang(data.target_lang),
+      email: user.email,
+    },
   });
 }

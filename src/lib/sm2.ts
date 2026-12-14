@@ -120,3 +120,126 @@ export function shuffleArray<T>(arr: readonly T[]): T[] {
 export function uniqueArray<T>(arr: readonly T[]): T[] {
   return Array.from(new Set(arr));
 }
+
+export interface RescueCardInput {
+  id: string;
+  due_date: string;
+  interval_days: number;
+  ef: number;
+  lapses: number;
+  reps: number;
+  total_reviews?: number;
+}
+
+function daysBetweenYmd(fromYmd: string, toYmd: string): number {
+  const a = new Date(`${fromYmd.slice(0, 10)}T00:00:00Z`).getTime();
+  const b = new Date(`${toYmd.slice(0, 10)}T00:00:00Z`).getTime();
+  if (Number.isNaN(a) || Number.isNaN(b)) return 0;
+  return Math.round((b - a) / 86400000);
+}
+
+/**
+ * Deterministic priority score for 5-Minute Rescue Mode.
+ * Prioritizes: high lapses (fragile memory), low EF, and longer overdue duration,
+ * while giving slightly higher urgency to learning/short-interval cards about to decay.
+ */
+export function computeCardPriorityScore(
+  card: RescueCardInput,
+  today: string
+): number {
+  const overdueDays = Math.max(0, daysBetweenYmd(card.due_date, today));
+  const lapses = Math.max(0, Number(card.lapses) || 0);
+  const ef = Number(card.ef) || 2.5;
+  const interval = Math.max(0, Number(card.interval_days) || 0);
+
+  const lapseScore = lapses * 22;
+  const overdueScore = Math.min(45, overdueDays * 6);
+  const fragilityScore = Math.max(0, (2.6 - ef) * 28);
+  const shortIntervalBoost = interval > 0 && interval <= 7 ? 12 : 0;
+
+  return Math.round(lapseScore + overdueScore + fragilityScore + shortIntervalBoost);
+}
+
+/**
+ * Memory Decay Radar (0 AI calls):
+ * - critical: overdue by >= 1 day OR due today with lapses >= 2 / EF <= 1.8
+ * - fading: due today (normal) OR due tomorrow with short interval (< 14 days)
+ * - stable: scheduled > 1 day ahead (or mature cards not yet overdue)
+ */
+export function computeMemoryRadar(
+  cards: RescueCardInput[],
+  today: string
+): {
+  stable: number;
+  fading: number;
+  critical: number;
+  overdueCount: number;
+  rescueRecommended: boolean;
+} {
+  let stable = 0;
+  let fading = 0;
+  let critical = 0;
+  let overdueCount = 0;
+  let dueToday = 0;
+
+  for (const c of cards) {
+    const due = String(c.due_date || today).slice(0, 10);
+    const diff = daysBetweenYmd(today, due); // negative = overdue, 0 = today, +1 = tomorrow
+    const lapses = Number(c.lapses) || 0;
+    const ef = Number(c.ef) || 2.5;
+    const interval = Number(c.interval_days) || 0;
+
+    if (diff <= 0) dueToday += 1;
+    if (diff < 0) {
+      overdueCount += 1;
+      critical += 1;
+    } else if (diff === 0) {
+      if (lapses >= 2 || ef <= 1.8) critical += 1;
+      else fading += 1;
+    } else if (diff === 1 && interval < 14) {
+      fading += 1;
+    } else {
+      stable += 1;
+    }
+  }
+
+  return {
+    stable,
+    fading,
+    critical,
+    overdueCount,
+    rescueRecommended: dueToday >= 20 || overdueCount >= 10,
+  };
+}
+
+/**
+ * Soft Reschedule planner:
+ * Keeps top `keepCount` priority cards due today and gently spreads the remaining
+ * backlog across +1..+4 days so the learner recovers momentum without breaking SM-2 reps/ef.
+ */
+export function buildSoftReschedulePlan(
+  dueCards: RescueCardInput[],
+  today: string,
+  keepCount = 12
+): Array<{ id: string; nextDueDate: string }> {
+  if (dueCards.length <= keepCount) return [];
+
+  const ranked = dueCards
+    .slice()
+    .sort(
+      (a, b) =>
+        computeCardPriorityScore(b, today) - computeCardPriorityScore(a, today)
+    );
+
+  const toDefer = ranked.slice(keepCount);
+  const spreadDays = toDefer.length > 36 ? 4 : toDefer.length > 18 ? 3 : 2;
+
+  const baseMs = new Date(`${today.slice(0, 10)}T00:00:00Z`).getTime();
+  return toDefer.map((card, idx) => {
+    const offsetDays = (idx % spreadDays) + 1;
+    const nextIso = new Date(baseMs + offsetDays * 86400000)
+      .toISOString()
+      .slice(0, 10);
+    return { id: card.id, nextDueDate: nextIso };
+  });
+}

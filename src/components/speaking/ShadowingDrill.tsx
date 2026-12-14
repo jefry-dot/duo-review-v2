@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Sparkles, Volume2 } from 'lucide-react';
+import { BookmarkPlus, Check, Sparkles, Volume2 } from 'lucide-react';
 import { AudioRecorder } from './AudioRecorder';
 import { useAppContext } from '@/components/providers/AppContext';
 import { useToast } from '@/components/providers/ToastProvider';
@@ -11,7 +11,7 @@ import {
   setCachedTtsAudio,
   speakBrowser,
 } from '@/lib/audio-fx';
-import type { VocabCard } from '@/types/database';
+import { todayDateString, type SuggestedVocabCard, type VocabCard } from '@/types/database';
 
 interface ShadowSentence {
   id: string;
@@ -73,6 +73,7 @@ interface ShadowEvalResult {
     correctIpa: string;
     tip: string;
   }>;
+  suggestedCards?: SuggestedVocabCard[];
   coachSummary: string;
 }
 
@@ -89,6 +90,7 @@ export function ShadowingDrill() {
   const [recordedDuration, setRecordedDuration] = useState(0);
   const [evaluating, setEvaluating] = useState(false);
   const [result, setResult] = useState<ShadowEvalResult | null>(null);
+  const [savedKeys, setSavedKeys] = useState<Set<string>>(new Set());
   const modelAudioRef = useRef<HTMLAudioElement | null>(null);
 
   const stopModelAudio = useCallback(() => {
@@ -211,11 +213,55 @@ export function ShadowingDrill() {
         return;
       }
       setResult(data.evaluation as ShadowEvalResult);
+      setSavedKeys(new Set());
       playSoundFx((data.evaluation?.overallScore ?? 0) >= 70 ? 'correct' : 'wrong');
     } catch {
       toast('Gagal mengirim rekaman suara.');
     } finally {
       setEvaluating(false);
+    }
+  };
+
+  const saveShadowCard = async (
+    key: string,
+    item: {
+      word: string;
+      meaning: string;
+      ipa_phonetics?: string;
+      example?: string;
+      exampleTranslation?: string;
+      notes?: string;
+      grammar_tag?: string;
+    }
+  ) => {
+    try {
+      const res = await fetch('/api/vocab', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'bulk',
+          targetLang: 'English',
+          unit: 'Shadowing Pronunciation',
+          source_module: 'shadowing',
+          grammar_tag: item.grammar_tag || 'Pronunciation',
+          useAI: !item.meaning,
+          date: todayDateString(),
+          items: [item],
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setSavedKeys((prev) => new Set(prev).add(key));
+        toast(
+          (data.added ?? 0) > 0
+            ? `"${item.word}" tersimpan ke SM-2 Review! ✅`
+            : `"${item.word}" sudah ada di SM-2 Review.`
+        );
+      } else {
+        toast(data.error || 'Gagal menyimpan kata.');
+      }
+    } catch {
+      toast('Gagal menghubungi server.');
     }
   };
 
@@ -374,22 +420,106 @@ export function ShadowingDrill() {
               {result.pronunciationIssues.map((iss, i) => (
                 <div
                   key={i}
-                  className="rounded-xl border border-duo-line bg-duo-bg p-3 text-sm"
+                  className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-duo-line bg-duo-bg p-3 text-sm"
                 >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <b className="text-duo-text">{iss.word}</b>
-                    <span className="font-mono text-xs text-duo-blue">
-                      {iss.correctIpa}
-                    </span>
-                    {iss.heardAs && (
-                      <span className="text-xs text-duo-red">
-                        (terdengar: “{iss.heardAs}”)
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <b className="text-duo-text">{iss.word}</b>
+                      <span className="font-mono text-xs text-duo-blue">
+                        {iss.correctIpa}
                       </span>
-                    )}
+                      {iss.heardAs && (
+                        <span className="text-xs text-duo-red">
+                          (terdengar: “{iss.heardAs}”)
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-1 text-xs text-duo-muted">💡 {iss.tip}</div>
                   </div>
-                  <div className="mt-1 text-xs text-duo-muted">💡 {iss.tip}</div>
+                  <button
+                    type="button"
+                    disabled={savedKeys.has(`sh_${iss.word}`)}
+                    onClick={() =>
+                      void saveShadowCard(`sh_${iss.word}`, {
+                        word: iss.word,
+                        meaning: `Latih pelafalan (${iss.correctIpa || 'IPA'})`,
+                        ipa_phonetics: iss.correctIpa || '',
+                        example: active?.sentence || '',
+                        exampleTranslation: active?.translation || '',
+                        notes: `Shadowing tip: ${iss.tip}`,
+                        grammar_tag: 'Pronunciation',
+                      })
+                    }
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-duo-green/60 bg-duo-green/12 px-2.5 py-1 text-xs font-extrabold text-duo-green"
+                  >
+                    {savedKeys.has(`sh_${iss.word}`) ? (
+                      <>
+                        <Check className="h-3.5 w-3.5" /> Tersimpan
+                      </>
+                    ) : (
+                      <>
+                        <BookmarkPlus className="h-3.5 w-3.5" /> SM-2
+                      </>
+                    )}
+                  </button>
                 </div>
               ))}
+            </div>
+          )}
+
+          {result.suggestedCards && result.suggestedCards.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="text-sm font-black text-duo-green">
+                📌 Kartu Rekomendasi SM-2
+              </h3>
+              {result.suggestedCards.map((card, i) => {
+                const k = `sh_sug_${card.word}_${i}`;
+                return (
+                  <div
+                    key={k}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-duo-green/35 bg-duo-bg p-3 text-sm"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <b className="text-duo-text">{card.word}</b>{' '}
+                      {card.ipa && (
+                        <span className="font-mono text-xs text-duo-blue">
+                          {card.ipa}
+                        </span>
+                      )}{' '}
+                      <span className="text-xs text-duo-muted">
+                        = {card.meaning}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={savedKeys.has(k)}
+                      onClick={() =>
+                        void saveShadowCard(k, {
+                          word: card.word,
+                          meaning: card.meaning,
+                          ipa_phonetics: card.ipa || '',
+                          example: card.example || active?.sentence || '',
+                          exampleTranslation:
+                            card.exampleTranslation || active?.translation || '',
+                          notes: card.notes || 'Shadowing Mistake-to-SM2',
+                          grammar_tag: card.grammarTag || 'Pronunciation',
+                        })
+                      }
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-duo-green/60 bg-duo-green/12 px-2.5 py-1 text-xs font-extrabold text-duo-green"
+                    >
+                      {savedKeys.has(k) ? (
+                        <>
+                          <Check className="h-3.5 w-3.5" /> Tersimpan
+                        </>
+                      ) : (
+                        <>
+                          <BookmarkPlus className="h-3.5 w-3.5" /> SM-2
+                        </>
+                      )}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>

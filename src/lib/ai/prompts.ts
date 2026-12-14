@@ -1,5 +1,13 @@
 import type { QuestionType } from '@/types/database';
 
+/**
+ * High-signal Indonesian -> English L1 interference checklist shared across
+ * English coaching, writing, speaking, and lesson prompts (keeps prompts sharp & token-efficient).
+ */
+const INDO_L1_INTERFERENCE_GUIDE =
+  'Perhatikan pola jebakan khas penutur Indonesia (L1 interference): missing to-be ("I very happy" -> "I am very happy"), subject-verb agreement ("The students is", "He go"), articles a/an/the, tenses vs time markers, preposisi in/on/at/for/since, word form (Adj vs Adv vs Noun), dan pelafalan th (/θ, ð/), v/f, akhiran -s/-ed, serta word stress.';
+
+
 export function buildEnrichWordsPrompt(
   items: Array<{ word: string; meaning?: string }>,
   targetLang: string,
@@ -117,7 +125,8 @@ export function buildGuidedLessonPrompt(params: {
     langSpecificRule =
       '- Wajib tulis "word" dan "example" dalam aksara Cyrillic Rusia, "ipa" berisi [cara baca Latin untuk orang Indonesia], dan "notes" berisi cara baca + kelas kata (contoh: "[privyet] • Kata sapaan").';
   } else if (isEnglish) {
-    langSpecificRule = `- Konteks persiapan TOEFL ${params.toeflTrack} (Level ${params.cefrLevel}): "ipa" WAJIB berisi fonetik IPA US English (misal "/ɪnˈev.ɪ.tə.bəl/"), dan "notes" WAJIB berisi Sinonim TOEFL atau Rumus/Pola Grammar TOEFL.`;
+    langSpecificRule = `- Konteks Bahasa Inggris & TOEFL ${params.toeflTrack} (Level ${params.cefrLevel}): "ipa" WAJIB berisi fonetik IPA US English (misal "/ɪnˈev.ɪ.tə.bəl/"), dan "notes" WAJIB berisi Sinonim TOEFL / Rumus Grammar / catatan pemakaian.
+- ${INDO_L1_INTERFERENCE_GUIDE} Bila relevan, bandingkan singkat pola kalimat Indonesia vs Inggris di "conceptSummary" dan "tip".`;
   }
 
   const presetContext = params.presetItems?.length
@@ -175,8 +184,9 @@ Real Database Stats:
 - Topics/Units already studied: [${params.studiedUnits.join(', ') || 'Baru mulai'}]
 - Weakest TOEFL/Speaking sections: [${params.weakToeflSections.join(', ') || 'Belum ada riwayat tes'}]
 
-Task:
-1. "diagnosis": Analyze their progress & weak spots in friendly, encouraging Indonesian (2-3 sentences).
+${params.targetLang.toLowerCase().includes('english') ? `${INDO_L1_INTERFERENCE_GUIDE}
+` : ''}Task:
+1. "diagnosis": Analyze their progress & weak spots in friendly, encouraging Indonesian (2-3 sentences), highlighting recurring Indonesian-to-English traps if relevant.
 2. "focusTip": 1 concrete actionable trick right now (1-2 sentences).
 3. "recommendations": 3 specific tailored study packages they should learn next, each with "title", "badge", "reason", and "topicPrompt".
 
@@ -225,7 +235,7 @@ export function buildCoachPrompt(params: {
   const roleDesc = isRussian
     ? 'You are "Tutor Rusia AI", a friendly personal Russian tutor for an Indonesian learner.'
     : isEnglish
-      ? `You are "Coach TOEFL (${params.toeflTrack}) & English AI", a sharp, encouraging personal TOEFL & Speaking coach for an Indonesian learner (CEFR ${params.cefrLevel}).`
+      ? `You are "Coach TOEFL (${params.toeflTrack}) & English AI", a sharp, encouraging personal English & TOEFL coach for an Indonesian learner (CEFR ${params.cefrLevel}). ${INDO_L1_INTERFERENCE_GUIDE}`
       : `You are a friendly personal ${params.targetLang} AI tutor for an Indonesian learner.`;
 
   return `${roleDesc}
@@ -341,15 +351,17 @@ Student's Essay (${params.wordCount} words):
 ${params.essay}
 """
 
+${INDO_L1_INTERFERENCE_GUIDE}
 Evaluate rigorously using official TOEFL Writing rubric (0-5 scale and 0-30 scaled score):
 1. "bandScore": number 0.0 to 5.0 (one decimal, e.g. 3.5)
 2. "scaledScore": integer 0 to 30
-3. "summary": 2-3 sentences of constructive overall feedback in Indonesian
+3. "summary": 2-3 sentences of constructive overall feedback in Indonesian (soroti pola kesalahan khas Indonesia jika muncul)
 4. "rubric": {"taskDevelopment": 1-5, "organization": 1-5, "grammarAccuracy": 1-5, "vocabularyRange": 1-5}
 5. "strengths": array of 2-3 strengths in Indonesian
-6. "grammarFixes": array of up to 5 specific fixes: [{"original":"","corrected":"","reason":"explanation in Indonesian"}]
+6. "grammarFixes": array of up to 5 specific fixes: [{"original":"","corrected":"","reason":"explanation in Indonesian","grammarTag":"short tag e.g. Subject-Verb Agreement | Articles | Missing To-Be | Prepositions | Word Form | Tenses | Parallelism"}]
 7. "upgradedVocabulary": array of 3-4 academic word upgrades: [{"basic":"","academic":"","ipa":"","meaning":"Indonesian"}]
-8. "nativeBand5Rewrite": a polished Band-5 native-level rewrite of the student's ideas (~160-220 words) so they can study how a top scorer expresses the exact same arguments.
+8. "suggestedCards": array of up to 3 high-impact review cards extracted from the student's biggest mistakes or upgraded phrases (ready for SM-2 flashcard): [{"word":"key English phrase/word","meaning":"concise Indonesian meaning","ipa":"/US IPA/","example":"short natural corrected English sentence","exampleTranslation":"Indonesian translation","notes":"grammar tip or L1 trap note in Indonesian","grammarTag":"short grammar tag"}]
+9. "nativeBand5Rewrite": a polished Band-5 native-level rewrite of the student's ideas (~160-220 words) so they can study how a top scorer expresses the exact same arguments.
 
 Return strict JSON matching all fields above.`;
 }
@@ -368,7 +380,8 @@ Prompt / Task: "${params.promptText}"
 ${params.targetSentence ? `Target Shadowing Sentence: "${params.targetSentence}"` : ''}
 ${params.verbatimTranscript ? `Verbatim ASR Transcript (from Gemini 3.5 Transcribe): "${params.verbatimTranscript}"` : ''}
 
-LISTEN DIRECTLY to the attached user audio carefully! Evaluate actual pronunciation, intonation, word stress, pacing, pauses, filler words ("um", "uh", "like", "you know"), and spontaneous grammar.
+${params.targetLang.toLowerCase().includes('english') ? `${INDO_L1_INTERFERENCE_GUIDE}
+` : ''}LISTEN DIRECTLY to the attached user audio carefully! Evaluate actual pronunciation, intonation, word stress, pacing, pauses, filler words ("um", "uh", "like", "you know"), and spontaneous grammar.
 Return strict JSON:
 {
   "transcript": "exact verbatim transcript of what the learner actually said (including fillers/hesitations)",
@@ -382,9 +395,55 @@ Return strict JSON:
     {"word": "", "heardAs": "", "correctIpa": "/.../", "tip": "practical mouth/tongue/stress tip in Indonesian"}
   ],
   "grammarCorrections": [
-    {"spoken": "", "natural": "", "reason": "brief explanation in Indonesian"}
+    {"spoken": "", "natural": "", "reason": "brief explanation in Indonesian", "grammarTag": "short tag e.g. Subject-Verb Agreement | Missing To-Be | Articles | Tenses | Prepositions | Word Choice"}
+  ],
+  "suggestedCards": [
+    {"word": "key mispronounced word or natural corrected phrase", "meaning": "concise Indonesian meaning", "ipa": "/US IPA/", "example": "short natural English sentence", "exampleTranslation": "Indonesian translation", "notes": "pronunciation or grammar tip in Indonesian", "grammarTag": "short tag e.g. Pronunciation | Tenses | Articles"}
   ],
   "nativeVersion": "A natural, fluent native-speaker version of what the learner was trying to say (ready to be spoken aloud by TTS and shadowed!)",
   "coachSummary": "2-3 encouraging, specific sentences in Indonesian on what sounded great and the #1 thing to improve next."
+}
+Keep "suggestedCards" to at most 3 highest-impact items.`;
+}
+
+export function buildToeflMiniMockPrompt(params: {
+  toeflTrack: string;
+  cefrLevel: string;
+  weakSkills: string[];
+  weakWords: string[];
+}): string {
+  const seed = Date.now();
+  const focusSkills = params.weakSkills.slice(0, 5).join(', ') || 'Subject-Verb Agreement, Connectors, Parallelism, Academic Synonyms';
+  const focusWords = params.weakWords.slice(0, 8).join(', ') || 'abundant, inevitable, plausible, mitigate';
+
+  return `You are an official TOEFL ${params.toeflTrack} exam writer creating a compact 12-question Adaptive Mini Mock Test for an Indonesian learner (CEFR ${params.cefrLevel}). Seed: ${seed}.
+${INDO_L1_INTERFERENCE_GUIDE}
+Prioritize testing the learner's weakest areas when natural:
+- Weak grammar/sub-skills: [${focusSkills}]
+- Weak vocabulary: [${focusWords}]
+
+Create EXACTLY 12 questions in this order:
+- Q1–Q4 (section: "structure"): Sentence Completion with "_____" blank.
+- Q5–Q8 (section: "error"): Written Expression Error Recognition with [A], [B], [C], [D] bracketed segments; options MUST be ["[A] ...", "[B] ...", "[C] ...", "[D] ..."] and "answer" MUST match the grammatically WRONG option verbatim.
+- Q9–Q10 (section: "vocab"): Academic Vocabulary in Context with **bold** target word ("The word **...** is closest in meaning to:").
+- Q11–Q12 (section: "reading"): Short 2–3 sentence academic micro-passage inside "passageSnippet" + 1 Inference or Main Idea question each.
+
+Rules for EVERY question:
+- "id": "m1" .. "m12"
+- "section": "structure" | "error" | "vocab" | "reading"
+- "skillTag": concise specific tag (e.g. "Subject-Verb Agreement", "Connectors", "Parallelism", "Word Form", "Inversion", "Articles", "Academic Synonym", "Reading Inference", "Main Idea")
+- "passageSnippet": short academic snippet ONLY for "reading" questions (empty string "" otherwise)
+- "question": full clear prompt
+- "options": array of 4 strings
+- "answer": EXACT string matching one of options
+- "trick": concise "Trik Cepat 5 Detik" explanation in clear Indonesian
+- "vocabToSave": {"word":"","ipa":"","meaning":"Indonesian meaning","example":"","notes":""}
+
+Return strict JSON:
+{
+  "mockTitle": "Adaptive Mini TOEFL ${params.toeflTrack} Mock",
+  "questions": [
+    {"id":"m1","section":"structure","skillTag":"","passageSnippet":"","question":"","options":["","","",""],"answer":"","trick":"","vocabToSave":{"word":"","ipa":"","meaning":"","example":"","notes":""}}
+  ]
 }`;
 }

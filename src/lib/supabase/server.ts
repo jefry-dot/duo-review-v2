@@ -1,6 +1,7 @@
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 import { getSupabaseEnv } from './config';
+import { resolveActiveTargetLang } from '@/lib/feature-flags';
 import type { UserProfile } from '@/types/database';
 
 export async function createServerSupabaseClient() {
@@ -54,11 +55,13 @@ export async function getAuthenticatedContext(): Promise<{
     .maybeSingle();
 
   if (existingProfile) {
+    const typedProfile = existingProfile as UserProfile;
     return {
       supabase,
       user: { id: user.id, email: user.email },
       profile: {
-        ...(existingProfile as UserProfile),
+        ...typedProfile,
+        target_lang: resolveActiveTargetLang(typedProfile.target_lang),
         email: user.email,
       },
       isConfigured: true,
@@ -80,7 +83,7 @@ export async function getAuthenticatedContext(): Promise<{
       {
         id: user.id,
         username: fallbackUsername,
-        target_lang: String(meta.target_lang || 'English'),
+        target_lang: resolveActiveTargetLang(String(meta.target_lang || 'English')),
         native_lang: String(meta.native_lang || 'Indonesian'),
         cefr_level: String(meta.cefr_level || 'B1'),
         toefl_track: String(meta.toefl_track || 'ITP'),
@@ -95,7 +98,11 @@ export async function getAuthenticatedContext(): Promise<{
     supabase,
     user: { id: user.id, email: user.email },
     profile: inserted
-      ? { ...(inserted as UserProfile), email: user.email }
+      ? {
+          ...(inserted as UserProfile),
+          target_lang: resolveActiveTargetLang((inserted as UserProfile).target_lang),
+          email: user.email,
+        }
       : {
           id: user.id,
           username: fallbackUsername,

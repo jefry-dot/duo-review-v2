@@ -15,12 +15,14 @@ import {
   type ListeningTurn,
 } from '@/components/toefl/AudioOnlyListeningPlayer';
 import { WritingEditor } from '@/components/toefl/WritingEditor';
+import { ToeflMiniMock } from '@/components/toefl/ToeflMiniMock';
 import { FormattedToeflPrompt } from '@/lib/format-prompt';
 import { isAnswerMatch } from '@/lib/answer-matcher';
 import { playSoundFx } from '@/lib/audio-fx';
 import { todayDateString } from '@/types/database';
 
 type ToeflTab =
+  | 'mock'
   | 'structure'
   | 'error'
   | 'vocab'
@@ -29,6 +31,7 @@ type ToeflTab =
   | 'writing';
 
 const TABS: Array<{ key: ToeflTab; label: string; timerSec: number }> = [
+  { key: 'mock', label: '⚡ Mini Mock (15m)', timerSec: 900 },
   { key: 'structure', label: '📐 Structure', timerSec: 240 },
   { key: 'error', label: '🔍 Error [A-D]', timerSec: 240 },
   { key: 'vocab', label: '📖 Academic Vocab', timerSec: 210 },
@@ -104,7 +107,10 @@ export default function ToeflCommandCenterPage() {
               ipa_phonetics: vocab.ipa || '',
               meaning: vocab.meaning,
               example: vocab.example || '',
+              exampleTranslation: vocab.exampleTranslation || '',
               notes: vocab.notes || 'TOEFL Key Point',
+              source_module: vocab.sourceModule || `toefl_${tab}`,
+              grammar_tag: vocab.grammarTag || '',
             },
           ],
         }),
@@ -131,7 +137,7 @@ export default function ToeflCommandCenterPage() {
   };
 
   const generateDrill = async (targetTab: ToeflTab = tab) => {
-    if (targetTab === 'writing') return;
+    if (targetTab === 'writing' || targetTab === 'mock') return;
     drillAbortRef.current?.abort();
     const controller = new AbortController();
     drillAbortRef.current = controller;
@@ -235,7 +241,7 @@ export default function ToeflCommandCenterPage() {
           </div>
 
           <div className="flex items-center gap-2.5">
-            {timedMode && drill && !attemptResult && tab !== 'writing' && (
+            {timedMode && drill && !attemptResult && tab !== 'writing' && tab !== 'mock' && (
               <ExamCountdownTimer
                 key={`${tab}-${drill.topicTag || drill.passageTitle || drill.dialogueTitle || 'drill'}`}
                 totalSeconds={activeTabMeta.timerSec}
@@ -289,7 +295,7 @@ export default function ToeflCommandCenterPage() {
           ))}
         </div>
 
-        {tab !== 'writing' && (
+        {tab !== 'writing' && tab !== 'mock' && (
           <button
             type="button"
             disabled={loading}
@@ -305,6 +311,11 @@ export default function ToeflCommandCenterPage() {
           </button>
         )}
       </div>
+
+      {/* MINI TOEFL ADAPTIVE MOCK */}
+      {tab === 'mock' && (
+        <ToeflMiniMock timedMode={timedMode} onSaveVocab={saveVocabToReview} />
+      )}
 
       {/* WRITING LAB */}
       {tab === 'writing' && (
@@ -435,7 +446,19 @@ export default function ToeflCommandCenterPage() {
                     onClick={() => {
                       setPicked(idx);
                       const ok = isAnswerMatch(opt, currentStdQ.answer);
-                      if (ok) setCorrectCount((c) => c + 1);
+                      if (ok) {
+                        setCorrectCount((c) => c + 1);
+                      } else if (currentStdQ.skillTag) {
+                        void fetch('/api/error-patterns', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({
+                            grammarTag: currentStdQ.skillTag,
+                            sourceModule: `toefl_${tab}`,
+                            example: currentStdQ.question.slice(0, 140),
+                          }),
+                        }).catch(() => undefined);
+                      }
                       playSoundFx(ok ? 'correct' : 'wrong');
                     }}
                     className={`block w-full rounded-xl border-2 px-4 py-3 text-left text-base font-bold transition ${
@@ -490,7 +513,11 @@ export default function ToeflCommandCenterPage() {
                         disabled={savedWords.has(currentStdQ.vocabToSave.word)}
                         onClick={async () => {
                           const ok = await saveVocabToReview(
-                            currentStdQ.vocabToSave!,
+                            {
+                              ...currentStdQ.vocabToSave!,
+                              sourceModule: `toefl_${tab}`,
+                              grammarTag: currentStdQ.skillTag || tab,
+                            },
                             `TOEFL ${tab.toUpperCase()}`
                           );
                           if (ok) {

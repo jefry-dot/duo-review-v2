@@ -5,7 +5,9 @@ import {
   transcribeAudioVerbatim,
 } from '@/lib/ai/router';
 import { buildSpeakingEvalPrompt } from '@/lib/ai/prompts';
-import { LANGS_VOICE, SUPPORTED_LANGUAGES } from '@/types/database';
+import { markDailyMissionSlot, recordErrorPatterns } from '@/lib/missions';
+import { resolveActiveTargetLang } from '@/lib/feature-flags';
+import { LANGS_VOICE } from '@/types/database';
 
 interface SpeakingEvalResponse {
   transcript: string;
@@ -25,6 +27,16 @@ interface SpeakingEvalResponse {
     spoken: string;
     natural: string;
     reason: string;
+    grammarTag?: string;
+  }>;
+  suggestedCards?: Array<{
+    word: string;
+    meaning: string;
+    ipa?: string;
+    example?: string;
+    exampleTranslation?: string;
+    notes?: string;
+    grammarTag?: string;
   }>;
   nativeVersion: string;
   coachSummary: string;
@@ -103,11 +115,9 @@ export async function POST(request: Request) {
   }
 
   const resolvedLang =
-    evalLang && SUPPORTED_LANGUAGES.includes(evalLang)
-      ? evalLang
-      : mode === 'toefl_speaking'
-        ? 'English'
-        : profile.target_lang;
+    mode === 'toefl_speaking'
+      ? 'English'
+      : resolveActiveTargetLang(evalLang || profile.target_lang);
 
   try {
     // Step 1: Verbatim transcription via gemini-3.5-transcribe (captures um/uh/disfluencies)
@@ -163,6 +173,11 @@ export async function POST(request: Request) {
     const grammarCorrections = Array.isArray(evaluation.grammarCorrections)
       ? evaluation.grammarCorrections
       : [];
+    const suggestedCards = Array.isArray(evaluation.suggestedCards)
+      ? evaluation.suggestedCards
+          .filter((c) => c && typeof c.word === 'string' && c.word.trim())
+          .slice(0, 3)
+      : [];
 
     await supabase.from('toefl_attempts').insert({
       user_id: user.id,
@@ -182,6 +197,32 @@ export async function POST(request: Request) {
       },
     });
 
+    const speakingErrorEntries = [
+      ...grammarCorrections
+        .filter((g) => g && g.grammarTag)
+        .map((g) => ({
+          grammarTag: String(g.grammarTag),
+          sourceModule: mode === 'shadowing' ? 'shadowing' : 'speaking',
+          example: `${g.spoken} -> ${g.natural}`,
+        })),
+      ...pronunciationIssues.slice(0, 2).map((p) => ({
+        grammarTag: 'Pronunciation',
+        sourceModule: mode === 'shadowing' ? 'shadowing' : 'speaking',
+        example: `${p.word} ${p.correctIpa || ''}`.trim(),
+      })),
+    ];
+    await Promise.all([
+      markDailyMissionSlot(supabase, user.id, resolvedLang, 'output_done'),
+      speakingErrorEntries.length > 0
+        ? recordErrorPatterns(
+            supabase,
+            user.id,
+            resolvedLang,
+            speakingErrorEntries
+          )
+        : Promise.resolve(),
+    ]);
+
     return NextResponse.json({
       verbatimTranscript: verbatimTranscript || evaluation.transcript || '',
       evaluation: {
@@ -194,6 +235,7 @@ export async function POST(request: Request) {
         fillerWords,
         pronunciationIssues,
         grammarCorrections,
+        suggestedCards,
         nativeVersion: String(evaluation.nativeVersion || ''),
         coachSummary: String(evaluation.coachSummary || ''),
         transcript: evaluation.transcript || verbatimTranscript || '',

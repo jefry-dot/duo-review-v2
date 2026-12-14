@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { generateAiJson } from '@/lib/ai/router';
 import { buildToeflWritingEvalPrompt } from '@/lib/ai/prompts';
+import { markDailyMissionSlot, recordErrorPatterns } from '@/lib/missions';
 
 const WRITING_PROMPTS = [
   {
@@ -69,12 +70,22 @@ interface WritingEvalResult {
     original: string;
     corrected: string;
     reason: string;
+    grammarTag?: string;
   }>;
   upgradedVocabulary: Array<{
     basic: string;
     academic: string;
     ipa?: string;
     meaning: string;
+  }>;
+  suggestedCards?: Array<{
+    word: string;
+    meaning: string;
+    ipa?: string;
+    example?: string;
+    exampleTranslation?: string;
+    notes?: string;
+    grammarTag?: string;
   }>;
   nativeBand5Rewrite: string;
 }
@@ -153,6 +164,23 @@ export async function POST(request: Request) {
       },
     });
 
+    const grammarFixes = Array.isArray(evalResult.grammarFixes)
+      ? evalResult.grammarFixes
+      : [];
+    const writingErrorEntries = grammarFixes
+      .filter((g) => g && g.grammarTag)
+      .map((g) => ({
+        grammarTag: String(g.grammarTag),
+        sourceModule: 'writing',
+        example: `${g.original} -> ${g.corrected}`,
+      }));
+    await Promise.all([
+      markDailyMissionSlot(supabase, user.id, 'English', 'output_done'),
+      writingErrorEntries.length > 0
+        ? recordErrorPatterns(supabase, user.id, 'English', writingErrorEntries)
+        : Promise.resolve(),
+    ]);
+
     return NextResponse.json({
       wordCount,
       evaluation: {
@@ -165,6 +193,11 @@ export async function POST(request: Request) {
         grammarFixes: Array.isArray(evalResult.grammarFixes) ? evalResult.grammarFixes : [],
         upgradedVocabulary: Array.isArray(evalResult.upgradedVocabulary)
           ? evalResult.upgradedVocabulary
+          : [],
+        suggestedCards: Array.isArray(evalResult.suggestedCards)
+          ? evalResult.suggestedCards
+              .filter((c) => c && typeof c.word === 'string' && c.word.trim())
+              .slice(0, 3)
           : [],
         nativeBand5Rewrite: String(evalResult.nativeBand5Rewrite || ''),
       },

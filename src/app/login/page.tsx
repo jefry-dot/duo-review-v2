@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { getSupabaseEnv } from '@/lib/supabase/config';
 import { useToast } from '@/components/providers/ToastProvider';
+import { DEFAULT_TARGET_LANG, ENABLE_MULTILANG } from '@/lib/feature-flags';
 import {
   SUPPORTED_LANGUAGES,
   TOEFL_TRACKS,
@@ -32,12 +33,12 @@ export default function LoginPage() {
   const [regToeflTrack, setRegToeflTrack] = useState<ToeflTrack>('ITP');
 
   const getSafeNextPath = (): string => {
-    if (typeof window === 'undefined') return '/review';
+    if (typeof window === 'undefined') return '/home';
     const next = new URLSearchParams(window.location.search).get('next') || '';
     if (next.startsWith('/') && !next.startsWith('//') && next !== '/login') {
       return next;
     }
-    return '/review';
+    return '/home';
   };
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -111,7 +112,7 @@ export default function LoginPage() {
         options: {
           data: {
             username: cleanUser,
-            target_lang: regTargetLang,
+            target_lang: ENABLE_MULTILANG ? regTargetLang : DEFAULT_TARGET_LANG,
             native_lang: regNativeLang.trim() || 'Indonesian',
             toefl_track: regToeflTrack,
           },
@@ -284,23 +285,25 @@ export default function LoginPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-extrabold tracking-wider text-duo-muted uppercase">
-                    Bahasa Target
-                  </label>
-                  <select
-                    value={regTargetLang}
-                    onChange={(e) => setRegTargetLang(e.target.value)}
-                    className="duo-input"
-                  >
-                    {SUPPORTED_LANGUAGES.map((lang) => (
-                      <option key={lang} value={lang}>
-                        {lang}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div className={`grid grid-cols-1 gap-3 ${ENABLE_MULTILANG ? 'sm:grid-cols-2' : ''}`}>
+                {ENABLE_MULTILANG && (
+                  <div>
+                    <label className="mb-1 block text-xs font-extrabold tracking-wider text-duo-muted uppercase">
+                      Bahasa Target
+                    </label>
+                    <select
+                      value={regTargetLang}
+                      onChange={(e) => setRegTargetLang(e.target.value)}
+                      className="duo-input"
+                    >
+                      {SUPPORTED_LANGUAGES.map((lang) => (
+                        <option key={lang} value={lang}>
+                          {lang}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
 
                 <div>
                   <label className="mb-1 block text-xs font-extrabold tracking-wider text-duo-muted uppercase">

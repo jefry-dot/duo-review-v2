@@ -5,7 +5,7 @@ import { getAuthenticatedContext } from '@/lib/supabase/server';
 async function RootRedirect(): Promise<React.ReactNode> {
   const { user, isConfigured } = await getAuthenticatedContext();
   if (isConfigured && user) {
-    redirect('/review');
+    redirect('/home');
   }
   redirect('/login');
   return null;

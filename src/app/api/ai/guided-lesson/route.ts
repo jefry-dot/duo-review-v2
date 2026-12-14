@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { generateAiJson, hasAnyAiConfigured } from '@/lib/ai/router';
 import { buildGuidedLessonPrompt } from '@/lib/ai/prompts';
+import { markDailyMissionSlot } from '@/lib/missions';
 
 interface GuidedItem {
   word: string;
@@ -85,6 +86,7 @@ export async function POST(request: Request) {
         { onConflict: 'user_id,target_lang,module_id' }
       );
     }
+    await markDailyMissionSlot(supabase, user.id, profile.target_lang, 'drill_done');
     return NextResponse.json({ saved: true });
   }
 

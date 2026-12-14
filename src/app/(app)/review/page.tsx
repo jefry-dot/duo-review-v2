@@ -10,15 +10,21 @@ import { WordBankTray } from '@/components/review/WordBankTray';
 import { FeedbackBox } from '@/components/review/FeedbackBox';
 import { playSoundFx, speakBrowser } from '@/lib/audio-fx';
 import { normText, shuffleArray } from '@/lib/sm2';
-import { todayDateString, type ReviewQuestion } from '@/types/database';
+import {
+  todayDateString,
+  type MemoryRadarSummary,
+  type ReviewQuestion,
+} from '@/types/database';
 
 interface SummaryStats {
   targetLang: string;
   totalWords: number;
   dueToday: number;
+  overdueCount?: number;
   mature: number;
   reviewsToday: number;
   streak: number;
+  memoryRadar?: MemoryRadarSummary;
 }
 
 type ViewPhase = 'home' | 'loading' | 'session' | 'done';
@@ -43,6 +49,8 @@ export default function ReviewPage() {
   const [typedInput, setTypedInput] = useState('');
   const [checking, setChecking] = useState(false);
   const [quitModalOpen, setQuitModalOpen] = useState(false);
+  const [rescheduling, setRescheduling] = useState(false);
+  const [sessionMode, setSessionMode] = useState<'due' | 'practice' | 'rescue'>('due');
   const pendingGradesRef = useRef<Set<Promise<void>>>(new Set());
 
   const loadSummary = useCallback(async () => {
@@ -105,12 +113,14 @@ export default function ReviewPage() {
     }
   }, [phase, currentQuestion, answered, profile.target_lang]);
 
-  const startSession = async (mode: 'due' | 'practice') => {
+  const startSession = async (mode: 'due' | 'practice' | 'rescue') => {
+    setSessionMode(mode);
     setPhase('loading');
     try {
       const today = todayDateString();
+      const limit = mode === 'rescue' ? 12 : 15;
       const res = await fetch(
-        `/api/review/session?mode=${mode}&limit=15&date=${encodeURIComponent(today)}`,
+        `/api/review/session?mode=${mode}&limit=${limit}&date=${encodeURIComponent(today)}`,
         { cache: 'no-store' }
       );
       const data = await res.json();
@@ -275,6 +285,103 @@ export default function ReviewPage() {
     }
   };
 
+  // Keyboard-First Review shortcuts (desktop-friendly; ignores typing inside inputs/textareas)
+  const kbStateRef = useRef({
+    phase,
+    currentQuestion,
+    answered,
+    isCorrect,
+    quitModalOpen,
+    handleOptionSelect: (() => {}) as (idx: number) => void,
+    handleGrade: (() => {}) as (g: 0 | 1 | 3 | 4 | 5) => void,
+    targetLang: profile.target_lang,
+  });
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const st = kbStateRef.current;
+      if (st.phase !== 'session' || !st.currentQuestion || st.quitModalOpen) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable);
+
+      if (isTyping) return;
+
+      const key = e.key;
+      const q = st.currentQuestion;
+
+      // R or Space replays audio via free browser Web Speech API
+      if (key === 'r' || key === 'R') {
+        e.preventDefault();
+        speakBrowser(q.audio || q.word, st.targetLang);
+        return;
+      }
+
+      if (!st.answered) {
+        if (key === ' ' && q.type === 'listen') {
+          e.preventDefault();
+          speakBrowser(q.audio || q.word, st.targetLang);
+          return;
+        }
+        // Multiple-choice keys 1..4
+        if (q.tokens.length === 0 && q.options.length > 0) {
+          const num = Number(key);
+          if (num >= 1 && num <= q.options.length) {
+            e.preventDefault();
+            st.handleOptionSelect(num - 1);
+          }
+        }
+        return;
+      }
+
+      // After answering: keyboard SM-2 grading
+      if (q.retry) {
+        if (key === 'Enter' || key === ' ') {
+          e.preventDefault();
+          st.handleGrade(0);
+        }
+        return;
+      }
+
+      if (st.isCorrect) {
+        if (key === '1') {
+          e.preventDefault();
+          st.handleGrade(3);
+        } else if (key === '2' || key === 'Enter') {
+          e.preventDefault();
+          st.handleGrade(4);
+        } else if (key === '3') {
+          e.preventDefault();
+          st.handleGrade(5);
+        }
+      } else if (key === 'Enter' || key === '1' || key === ' ') {
+        e.preventDefault();
+        st.handleGrade(1);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    kbStateRef.current = {
+      phase,
+      currentQuestion,
+      answered,
+      isCorrect,
+      quitModalOpen,
+      handleOptionSelect,
+      handleGrade,
+      targetLang: profile.target_lang,
+    };
+  });
+
   const getQuestionTitle = (q: ReviewQuestion) => {
     const t = profile.target_lang;
     if (q.type === 'listen' && q.options.length > 0 && q.tokens.length === 0) {
@@ -369,6 +476,11 @@ export default function ReviewPage() {
         <div key={`${currentQuestion.id}-${index}`} className="duo-card p-5 sm:p-6">
           <div className="mb-3 flex flex-wrap items-center gap-2 text-xs font-extrabold tracking-wider text-duo-muted uppercase">
             <span>{getQuestionTitle(currentQuestion)}</span>
+            {sessionMode === 'rescue' && (
+              <span className="rounded-md bg-duo-yellow/20 px-2 py-0.5 text-[10px] text-duo-yellow normal-case">
+                🚑 5-Minute Rescue
+              </span>
+            )}
             {currentQuestion.practice && (
               <span className="rounded-md bg-duo-blue px-2 py-0.5 text-[10px] text-white normal-case">
                 ⚡ Latihan Bebas
@@ -495,7 +607,7 @@ export default function ReviewPage() {
                     type="button"
                     disabled={answered}
                     onClick={() => handleOptionSelect(idx)}
-                    className={`block w-full rounded-xl border-2 px-4 py-3 text-left text-base font-bold transition ${
+                    className={`flex w-full items-center gap-3 rounded-xl border-2 px-4 py-3 text-left text-base font-bold transition ${
                       isRightOpt
                         ? 'border-duo-green bg-duo-green/15 text-duo-text'
                         : isWrongPick
@@ -503,7 +615,10 @@ export default function ReviewPage() {
                           : 'border-duo-line bg-duo-bg text-duo-text hover:border-duo-blue/60 active:bg-duo-card-sub'
                     }`}
                   >
-                    {opt}
+                    <kbd className="hidden h-6 w-6 shrink-0 items-center justify-center rounded-md border border-duo-line bg-duo-card-sub text-xs font-black text-duo-muted sm:inline-flex">
+                      {idx + 1}
+                    </kbd>
+                    <span>{opt}</span>
                   </button>
                 );
               })}
@@ -564,6 +679,12 @@ export default function ReviewPage() {
           )}
         </div>
 
+        <div className="hidden items-center justify-center gap-4 text-[11px] font-bold text-duo-muted sm:flex">
+          <span><kbd className="rounded border border-duo-line bg-duo-card-sub px-1.5 py-0.5">1–4</kbd> Pilih / Nilai SM-2</span>
+          <span><kbd className="rounded border border-duo-line bg-duo-card-sub px-1.5 py-0.5">Enter</kbd> Lanjut / Oke</span>
+          <span><kbd className="rounded border border-duo-line bg-duo-card-sub px-1.5 py-0.5">R</kbd> Putar Ulang Audio</span>
+        </div>
+
         <button
           type="button"
           onClick={() => setQuitModalOpen(true)}
@@ -589,6 +710,38 @@ export default function ReviewPage() {
       </div>
     );
   }
+
+  const handleSoftReschedule = async () => {
+    setRescheduling(true);
+    try {
+      const res = await fetch('/api/review/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'soft-reschedule',
+          date: todayDateString(),
+          keepCount: 12,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast(data.error || 'Gagal merapikan antrean.');
+        return;
+      }
+      if ((data.rescheduledCount ?? 0) > 0) {
+        toast(
+          `✅ ${data.rescheduledCount} kartu disebar halus ke ${data.spreadDays} hari ke depan! Sisa ${data.keptToday} kartu prioritas hari ini.`
+        );
+        await loadSummary();
+      } else {
+        toast('Antreanmu sudah rapi (≤12 kartu).');
+      }
+    } catch {
+      toast('Gagal menghubungi server.');
+    } finally {
+      setRescheduling(false);
+    }
+  };
 
   // HOME SCREEN
   const dueToday = summary?.dueToday ?? 0;
@@ -631,6 +784,29 @@ export default function ReviewPage() {
             Mulai Sesi Review ({dueToday})
           </button>
 
+          {!loadingSummary && dueToday > 12 && (
+            <button
+              type="button"
+              onClick={() => void startSession('rescue')}
+              className="duo-btn duo-btn-yellow w-full"
+            >
+              🚑 5-Minute Rescue (12 Kartu Prioritas)
+            </button>
+          )}
+
+          {!loadingSummary && summary?.memoryRadar?.rescueRecommended && (
+            <button
+              type="button"
+              disabled={rescheduling}
+              onClick={() => void handleSoftReschedule()}
+              className="duo-btn duo-btn-blue w-full text-xs"
+            >
+              {rescheduling
+                ? 'Merapikan jadwal SM-2...'
+                : '🗓️ Rapikan Sisa Antrean ke 2–4 Hari (Tanpa Reset SM-2)'}
+            </button>
+          )}
+
           <button
             type="button"
             disabled={loadingSummary || totalWords === 0}
@@ -653,6 +829,53 @@ export default function ReviewPage() {
           </div>
         )}
       </div>
+
+      {/* Memory Decay Radar */}
+      {!loadingSummary && summary?.memoryRadar && totalWords > 0 && (
+        <div className="duo-card p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-black text-duo-text">
+                📡 Memory Decay Radar
+              </h2>
+              <p className="text-xs text-duo-muted">
+                Kesehatan retensi memorimu saat ini (0 kuota AI)
+              </p>
+            </div>
+            {summary.memoryRadar.overdueCount > 0 && (
+              <span className="rounded-full bg-duo-red/15 px-2.5 py-0.5 text-xs font-extrabold text-duo-red">
+                {summary.memoryRadar.overdueCount} lewat jadwal
+              </span>
+            )}
+          </div>
+          <div className="mt-3 grid grid-cols-3 gap-2.5 text-center">
+            <div className="rounded-xl border border-duo-green/35 bg-duo-green/10 p-3">
+              <div className="text-2xl font-black text-duo-green tabular-nums">
+                {summary.memoryRadar.stable}
+              </div>
+              <div className="text-[11px] font-bold text-duo-muted">
+                Stabil
+              </div>
+            </div>
+            <div className="rounded-xl border border-duo-yellow/35 bg-duo-yellow/10 p-3">
+              <div className="text-2xl font-black text-duo-yellow tabular-nums">
+                {summary.memoryRadar.fading}
+              </div>
+              <div className="text-[11px] font-bold text-duo-muted">
+                Mulai Menurun
+              </div>
+            </div>
+            <div className="rounded-xl border border-duo-red/35 bg-duo-red/10 p-3">
+              <div className="text-2xl font-black text-duo-red tabular-nums">
+                {summary.memoryRadar.critical}
+              </div>
+              <div className="text-[11px] font-bold text-duo-muted">
+                Kritis 24 Jam
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="duo-card p-5 sm:p-6">
         <h2 className="text-base font-black text-duo-text">

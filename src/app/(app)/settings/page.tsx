@@ -4,11 +4,14 @@ import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAppContext } from '@/components/providers/AppContext';
 import { useToast } from '@/components/providers/ToastProvider';
+import { ENABLE_MULTILANG } from '@/lib/feature-flags';
 import {
   CEFR_LEVELS,
+  LEARNING_TRACKS,
   SUPPORTED_LANGUAGES,
   TOEFL_TRACKS,
   type CefrLevel,
+  type LearningTrack,
   type ToeflTrack,
 } from '@/types/database';
 
@@ -22,6 +25,15 @@ export default function SettingsPage() {
   const [cefrLevel, setCefrLevel] = useState<CefrLevel>(profile.cefr_level);
   const [toeflTrack, setToeflTrack] = useState<ToeflTrack>(profile.toefl_track);
   const [dailyGoal, setDailyGoal] = useState(profile.daily_goal_minutes);
+  const [learningTrack, setLearningTrack] = useState<LearningTrack>(
+    profile.learning_track || 'both'
+  );
+  const [targetScore, setTargetScore] = useState<string>(
+    profile.target_score ? String(profile.target_score) : ''
+  );
+  const [targetDate, setTargetDate] = useState<string>(
+    profile.target_date || ''
+  );
   const [saving, setSaving] = useState(false);
   const [aiStatus, setAiStatus] = useState<{
     hasGemini: boolean;
@@ -51,6 +63,9 @@ export default function SettingsPage() {
           cefr_level: cefrLevel,
           toefl_track: toeflTrack,
           daily_goal_minutes: Number(dailyGoal) || 30,
+          learning_track: learningTrack,
+          target_score: targetScore ? Number(targetScore) : null,
+          target_date: targetDate || null,
         }),
       });
       const data = await res.json();
@@ -73,7 +88,9 @@ export default function SettingsPage() {
       <div className="duo-card p-5 sm:p-6">
         <h1 className="text-xl font-black text-duo-text">⚙️ Setelan Akun &amp; Belajar</h1>
         <p className="mt-1 text-sm text-duo-muted">
-          Kosakata, bank soal, dan riwayat chat Coach AI otomatis terpisah rapi per bahasa target.
+          {ENABLE_MULTILANG
+            ? 'Kosakata, bank soal, dan riwayat chat Coach AI otomatis terpisah rapi per bahasa target.'
+            : 'Sesuaikan level CEFR, track TOEFL, dan target belajar harian Bahasa Inggrismu.'}
         </p>
 
         <div className="duo-card-sub mt-4 space-y-1.5 p-4 text-sm">
@@ -104,25 +121,42 @@ export default function SettingsPage() {
 
         <form onSubmit={handleSave} className="mt-5 space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className="mb-1.5 block text-xs font-extrabold tracking-wider text-duo-muted uppercase">
-                Bahasa yang Dipelajari
-              </label>
-              <select
-                value={targetLang}
-                onChange={(e) => setTargetLang(e.target.value)}
-                className="duo-input"
-              >
-                {SUPPORTED_LANGUAGES.map((lang) => (
-                  <option key={lang} value={lang}>
-                    {lang}
-                  </option>
-                ))}
-              </select>
-              <p className="mt-1 text-xs text-duo-muted">
-                Pilih <b>Russian</b> untuk mengaktifkan menu Kanvas Cyrillic &amp; Kuis 33 Huruf.
-              </p>
-            </div>
+            {ENABLE_MULTILANG ? (
+              <div>
+                <label className="mb-1.5 block text-xs font-extrabold tracking-wider text-duo-muted uppercase">
+                  Bahasa yang Dipelajari
+                </label>
+                <select
+                  value={targetLang}
+                  onChange={(e) => setTargetLang(e.target.value)}
+                  className="duo-input"
+                >
+                  {SUPPORTED_LANGUAGES.map((lang) => (
+                    <option key={lang} value={lang}>
+                      {lang}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-xs text-duo-muted">
+                  Pilih <b>Russian</b> untuk mengaktifkan menu Kanvas Cyrillic &amp; Kuis 33 Huruf.
+                </p>
+              </div>
+            ) : (
+              <div>
+                <label className="mb-1.5 block text-xs font-extrabold tracking-wider text-duo-muted uppercase">
+                  Bahasa yang Dipelajari
+                </label>
+                <div className="duo-input flex items-center justify-between bg-duo-card-sub text-duo-text">
+                  <span className="font-extrabold">🇬🇧 English</span>
+                  <span className="rounded-md border border-duo-blue/40 bg-duo-blue/15 px-2 py-0.5 text-[10px] font-black text-duo-blue">
+                    ENGLISH-FIRST
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-duo-muted">
+                  Mode fokus Bahasa Inggris aktif (General English &amp; TOEFL {toeflTrack}).
+                </p>
+              </div>
+            )}
 
             <div>
               <label className="mb-1.5 block text-xs font-extrabold tracking-wider text-duo-muted uppercase">
@@ -171,18 +205,70 @@ export default function SettingsPage() {
             </div>
           </div>
 
-          <div>
-            <label className="mb-1.5 block text-xs font-extrabold tracking-wider text-duo-muted uppercase">
-              Target Belajar Harian (Menit)
-            </label>
-            <input
-              type="number"
-              min={5}
-              max={240}
-              value={dailyGoal}
-              onChange={(e) => setDailyGoal(Number(e.target.value))}
-              className="duo-input max-w-[200px]"
-            />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1.5 block text-xs font-extrabold tracking-wider text-duo-muted uppercase">
+                Fokus Jalur Bahasa Inggris
+              </label>
+              <select
+                value={learningTrack}
+                onChange={(e) =>
+                  setLearningTrack(e.target.value as LearningTrack)
+                }
+                className="duo-input"
+              >
+                {LEARNING_TRACKS.map((trk) => (
+                  <option key={trk} value={trk}>
+                    {trk === 'general'
+                      ? 'Practical & Workplace English'
+                      : trk === 'toefl'
+                        ? 'TOEFL Mastery (ITP / iBT)'
+                        : 'Keduanya (General + TOEFL)'}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-extrabold tracking-wider text-duo-muted uppercase">
+                Target Belajar Harian (Menit)
+              </label>
+              <input
+                type="number"
+                min={5}
+                max={240}
+                value={dailyGoal}
+                onChange={(e) => setDailyGoal(Number(e.target.value))}
+                className="duo-input"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-extrabold tracking-wider text-duo-muted uppercase">
+                Target Skor TOEFL (Opsional)
+              </label>
+              <input
+                type="number"
+                min={10}
+                max={677}
+                placeholder={toeflTrack === 'IBT' ? 'mis. 95 / 120' : 'mis. 550 / 677'}
+                value={targetScore}
+                onChange={(e) => setTargetScore(e.target.value)}
+                className="duo-input"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-extrabold tracking-wider text-duo-muted uppercase">
+                Target Tanggal Ujian / Deadline
+              </label>
+              <input
+                type="date"
+                value={targetDate}
+                onChange={(e) => setTargetDate(e.target.value)}
+                className="duo-input"
+              />
+            </div>
           </div>
 
           <button

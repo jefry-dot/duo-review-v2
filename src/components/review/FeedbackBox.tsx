@@ -82,7 +82,7 @@ export function FeedbackBox({
           onClick={() => onGrade(0)}
           className="duo-btn duo-btn-blue w-full"
         >
-          Lanjutkan ➡️
+          Lanjutkan ➡️ <kbd className="hidden rounded bg-black/25 px-1.5 py-0.5 text-[10px] sm:inline-block">Enter</kbd>
         </button>
       ) : isCorrect ? (
         <div className="grid grid-cols-3 gap-2">
@@ -91,7 +91,7 @@ export function FeedbackBox({
             onClick={() => onGrade(3)}
             className="duo-btn duo-btn-yellow flex-col py-2.5"
           >
-            <span>Susah</span>
+            <span className="flex items-center gap-1">Susah <kbd className="hidden rounded bg-black/20 px-1 text-[10px] sm:inline-block">1</kbd></span>
             <span className="text-[11px] font-semibold normal-case opacity-90">
               {formatDaysLabel(question.preview[3])}
             </span>
@@ -101,7 +101,7 @@ export function FeedbackBox({
             onClick={() => onGrade(4)}
             className="duo-btn duo-btn-blue flex-col py-2.5"
           >
-            <span>Oke</span>
+            <span className="flex items-center gap-1">Oke <kbd className="hidden rounded bg-black/25 px-1 text-[10px] sm:inline-block">2</kbd></span>
             <span className="text-[11px] font-semibold normal-case opacity-90">
               {formatDaysLabel(question.preview[4])}
             </span>
@@ -111,7 +111,7 @@ export function FeedbackBox({
             onClick={() => onGrade(5)}
             className="duo-btn duo-btn-primary flex-col py-2.5"
           >
-            <span>Gampang</span>
+            <span className="flex items-center gap-1">Gampang <kbd className="hidden rounded bg-black/25 px-1 text-[10px] sm:inline-block">3</kbd></span>
             <span className="text-[11px] font-semibold normal-case opacity-90">
               {formatDaysLabel(question.preview[5])}
             </span>
@@ -123,7 +123,7 @@ export function FeedbackBox({
           onClick={() => onGrade(1)}
           className="duo-btn duo-btn-red flex-col py-2.5 w-full"
         >
-          <span>Lanjut</span>
+          <span className="flex items-center gap-1">Lanjut <kbd className="hidden rounded bg-black/25 px-1.5 text-[10px] sm:inline-block">Enter</kbd></span>
           <span className="text-[11px] font-semibold normal-case opacity-90">
             Kata ini akan diulang di akhir sesi &amp; dijadwalkan besok
           </span>

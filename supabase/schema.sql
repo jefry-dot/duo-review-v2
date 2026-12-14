@@ -16,6 +16,11 @@ create table if not exists public.profiles (
   cefr_level text not null default 'B1', -- A1, A2, B1, B2, C1
   toefl_track text not null default 'ITP', -- ITP atau IBT
   daily_goal_minutes integer not null default 30 check (daily_goal_minutes > 0),
+  learning_track text default null check (learning_track is null or learning_track in ('general', 'toefl', 'both')),
+  target_score integer default null,
+  target_date date default null,
+  rest_tokens integer not null default 1 check (rest_tokens >= 0 and rest_tokens <= 2),
+  perfect_days_streak integer not null default 0,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -76,6 +81,8 @@ create table if not exists public.vocab_cards (
   example_translation text not null default '',
   unit text not null default '',
   notes text not null default '',
+  source_module text not null default 'manual',
+  grammar_tag text not null default '',
   -- Kolom SM-2 Spaced Repetition
   reps integer not null default 0,
   ef numeric(4,2) not null default 2.50,
@@ -202,8 +209,55 @@ create table if not exists public.coach_messages (
   created_at timestamptz not null default now()
 );
 
+-- 9. Misi Harian 3-Slot & Earned Rest Day
+create table if not exists public.daily_missions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  target_lang text not null default 'English',
+  mission_date date not null,
+  review_done boolean not null default false,
+  drill_done boolean not null default false,
+  output_done boolean not null default false,
+  rest_day_used boolean not null default false,
+  rest_reward_claimed boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique(user_id, target_lang, mission_date)
+);
+
+-- 10. Pelacak Pola Kesalahan L1 Indonesia & TOEFL
+create table if not exists public.error_patterns (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  target_lang text not null default 'English',
+  grammar_tag text not null,
+  source_module text not null default 'general',
+  mistake_count integer not null default 1,
+  last_example text not null default '',
+  last_seen_at timestamptz not null default now(),
+  unique(user_id, target_lang, grammar_tag)
+);
+
+-- 11. Checkpoint Kelas Terarah (Resume Lintas Perangkat)
+create table if not exists public.lesson_checkpoints (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  target_lang text not null default 'English',
+  lesson_key text not null,
+  module_id text not null default '',
+  lesson_title text not null default '',
+  current_step integer not null default 2 check (current_step in (2, 3)),
+  slide_idx integer not null default 0,
+  quiz_idx integer not null default 0,
+  quiz_score integer not null default 0,
+  payload_json jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now(),
+  unique(user_id, target_lang, lesson_key)
+);
+
 -- Index Performa Query & Foreign Keys
 create index if not exists idx_vocab_user_lang_due on public.vocab_cards(user_id, target_lang, due_date);
+create index if not exists idx_vocab_cards_source_module on public.vocab_cards(user_id, target_lang, source_module);
 create index if not exists idx_qbank_user_card on public.question_bank(user_id, card_id);
 create index if not exists idx_qbank_card_id on public.question_bank(card_id);
 create index if not exists idx_logs_user_lang_date on public.review_logs(user_id, target_lang, review_date);
@@ -212,6 +266,9 @@ create index if not exists idx_study_user_date on public.study_sessions(user_id,
 create index if not exists idx_attempts_user_section on public.toefl_attempts(user_id, section, created_at desc);
 create index if not exists idx_module_user_lang on public.module_progress(user_id, target_lang);
 create index if not exists idx_coach_user_lang_time on public.coach_messages(user_id, target_lang, created_at asc);
+create index if not exists idx_daily_missions_user_date on public.daily_missions(user_id, target_lang, mission_date desc);
+create index if not exists idx_error_patterns_user_count on public.error_patterns(user_id, target_lang, mistake_count desc, last_seen_at desc);
+create index if not exists idx_lesson_checkpoints_user_updated on public.lesson_checkpoints(user_id, target_lang, updated_at desc);
 
 -- Aktifkan Row Level Security (RLS) pada semua tabel
 alter table public.profiles enable row level security;
@@ -222,6 +279,9 @@ alter table public.study_sessions enable row level security;
 alter table public.toefl_attempts enable row level security;
 alter table public.module_progress enable row level security;
 alter table public.coach_messages enable row level security;
+alter table public.daily_missions enable row level security;
+alter table public.error_patterns enable row level security;
+alter table public.lesson_checkpoints enable row level security;
 
 -- Policy RLS: setiap user authenticated hanya bisa mengelola datanya sendiri
 drop policy if exists "own_profile" on public.profiles;
@@ -268,6 +328,24 @@ create policy "own_module_progress" on public.module_progress
 
 drop policy if exists "own_coach_messages" on public.coach_messages;
 create policy "own_coach_messages" on public.coach_messages
+  for all to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "Users manage own daily_missions" on public.daily_missions;
+create policy "Users manage own daily_missions" on public.daily_missions
+  for all to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "Users manage own error_patterns" on public.error_patterns;
+create policy "Users manage own error_patterns" on public.error_patterns
+  for all to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "Users manage own lesson_checkpoints" on public.lesson_checkpoints;
+create policy "Users manage own lesson_checkpoints" on public.lesson_checkpoints
   for all to authenticated
   using ((select auth.uid()) = user_id)
   with check ((select auth.uid()) = user_id);
