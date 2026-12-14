@@ -34,30 +34,29 @@ export async function markDailyMissionSlot(
       : isoToLocalDate(new Date().toISOString());
 
   try {
-    const { data: existing } = await supabase
-      .from('daily_missions')
-      .select('review_done, drill_done, output_done, rest_day_used, rest_reward_claimed')
-      .eq('user_id', userId)
-      .eq('target_lang', targetLang)
-      .eq('mission_date', missionDate)
-      .maybeSingle();
-
-    if (existing && existing[slot]) return;
-
+    const nowIso = new Date().toISOString();
+    // 1) Ensure row exists without overwriting any existing slot or reward flags
     await supabase.from('daily_missions').upsert(
       {
         user_id: userId,
         target_lang: targetLang,
         mission_date: missionDate,
-        review_done: slot === 'review_done' ? true : Boolean(existing?.review_done),
-        drill_done: slot === 'drill_done' ? true : Boolean(existing?.drill_done),
-        output_done: slot === 'output_done' ? true : Boolean(existing?.output_done),
-        rest_day_used: Boolean(existing?.rest_day_used),
-        rest_reward_claimed: Boolean(existing?.rest_reward_claimed),
-        updated_at: new Date().toISOString(),
+        updated_at: nowIso,
       },
-      { onConflict: 'user_id,target_lang,mission_date' }
+      { onConflict: 'user_id,target_lang,mission_date', ignoreDuplicates: true }
     );
+
+    // 2) Atomically flip only the completed slot from false -> true (zero flag clobber)
+    await supabase
+      .from('daily_missions')
+      .update({
+        [slot]: true,
+        updated_at: nowIso,
+      })
+      .eq('user_id', userId)
+      .eq('target_lang', targetLang)
+      .eq('mission_date', missionDate)
+      .eq(slot, false);
   } catch {
     // Fail silently if Fase 1 migration hasn't been run yet
   }
@@ -129,29 +128,36 @@ export async function syncTodayMission(params: {
   const completedCount =
     (reviewDone ? 1 : 0) + (drillDone ? 1 : 0) + (outputDone ? 1 : 0);
 
-  // Persist daily_missions row first when there is activity or changed flags
-  const changed =
-    !existing ||
-    existing.review_done !== reviewDone ||
-    existing.drill_done !== drillDone ||
-    existing.output_done !== outputDone;
+  // Persist daily_missions row safely without ever clobbering existing true flags or rest_reward_claimed
+  const slotPatch: Record<string, unknown> = {};
+  if (reviewDone && !existing?.review_done) slotPatch.review_done = true;
+  if (drillDone && !existing?.drill_done) slotPatch.drill_done = true;
+  if (outputDone && !existing?.output_done) slotPatch.output_done = true;
 
-  if ((completedCount > 0 || existing) && changed) {
+  if (completedCount > 0 && (!existing || Object.keys(slotPatch).length > 0)) {
     try {
+      const nowIso = new Date().toISOString();
       await supabase.from('daily_missions').upsert(
         {
           user_id: userId,
           target_lang: targetLang,
           mission_date: today,
-          review_done: reviewDone,
-          drill_done: drillDone,
-          output_done: outputDone,
-          rest_day_used: restDayUsed,
-          rest_reward_claimed: restRewardClaimed,
-          updated_at: new Date().toISOString(),
+          updated_at: nowIso,
         },
-        { onConflict: 'user_id,target_lang,mission_date' }
+        { onConflict: 'user_id,target_lang,mission_date', ignoreDuplicates: true }
       );
+
+      if (Object.keys(slotPatch).length > 0) {
+        await supabase
+          .from('daily_missions')
+          .update({
+            ...slotPatch,
+            updated_at: nowIso,
+          })
+          .eq('user_id', userId)
+          .eq('target_lang', targetLang)
+          .eq('mission_date', today);
+      }
     } catch {
       // Fail safely if table hasn't been migrated yet
     }

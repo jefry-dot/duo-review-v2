@@ -39,7 +39,11 @@ export async function POST(request: Request) {
 
   // Save completed drill attempt to toefl_attempts
   if (body.action === 'save-attempt') {
-    const section = String(body.section || 'structure');
+    const rawSec = String(body.section || 'structure') as DrillSection;
+    if (!ALLOWED_SECTIONS.includes(rawSec)) {
+      return NextResponse.json({ error: 'Section tidak valid.' }, { status: 400 });
+    }
+    const section: DrillSection = rawSec;
     const topicTag = String(body.topicTag || '').slice(0, 100);
     const totalQuestions = Math.max(1, Number(body.totalQuestions) || 1);
     const correctCount = Math.max(
@@ -76,7 +80,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    await markDailyMissionSlot(supabase, user.id, 'English', 'drill_done');
+    await markDailyMissionSlot(
+      supabase,
+      user.id,
+      'English',
+      'drill_done',
+      typeof body.date === 'string' ? body.date : undefined
+    );
 
     return NextResponse.json({
       attempt: data,

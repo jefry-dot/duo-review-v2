@@ -202,6 +202,7 @@ export function ShadowingDrill() {
       fd.append('topicTag', active.label);
       fd.append('evalLang', active.lang);
       fd.append('durationSeconds', String(recordedDuration));
+      fd.append('date', todayDateString());
 
       const res = await fetch('/api/ai/speaking-eval', {
         method: 'POST',

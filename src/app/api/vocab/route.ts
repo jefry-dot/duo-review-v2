@@ -389,6 +389,13 @@ export async function PATCH(request: Request) {
     updates.notes = body.notes.trim();
   }
 
+  if (Object.keys(updates).length === 0) {
+    return NextResponse.json(
+      { error: 'Tidak ada perubahan yang dikirim.' },
+      { status: 400 }
+    );
+  }
+
   const { data, error } = await supabase
     .from('vocab_cards')
     .update(updates)

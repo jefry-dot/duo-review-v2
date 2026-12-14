@@ -56,6 +56,7 @@ export async function POST(request: Request) {
   let topicTag = '';
   let evalLang = '';
   let durationSeconds = 0;
+  let clientDate: string | undefined;
 
   const contentType = request.headers.get('content-type') || '';
   if (contentType.includes('multipart/form-data')) {
@@ -87,6 +88,10 @@ export async function POST(request: Request) {
     topicTag = String(formData.get('topicTag') || mode);
     evalLang = String(formData.get('evalLang') || '').trim();
     durationSeconds = Math.max(0, Math.round(Number(formData.get('durationSeconds')) || 0));
+    const rawDate = formData.get('date');
+    if (typeof rawDate === 'string' && rawDate.trim()) {
+      clientDate = rawDate.trim();
+    }
   } else {
     try {
       const body = (await request.json()) as Record<string, unknown>;
@@ -102,6 +107,9 @@ export async function POST(request: Request) {
       topicTag = String(body.topicTag || mode);
       evalLang = String(body.evalLang || '').trim();
       durationSeconds = Math.max(0, Math.round(Number(body.durationSeconds) || 0));
+      if (typeof body.date === 'string' && body.date.trim()) {
+        clientDate = body.date.trim();
+      }
     } catch {
       return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
     }
@@ -212,7 +220,7 @@ export async function POST(request: Request) {
       })),
     ];
     await Promise.all([
-      markDailyMissionSlot(supabase, user.id, resolvedLang, 'output_done'),
+      markDailyMissionSlot(supabase, user.id, resolvedLang, 'output_done', clientDate),
       speakingErrorEntries.length > 0
         ? recordErrorPatterns(
             supabase,

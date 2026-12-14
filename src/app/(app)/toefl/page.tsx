@@ -195,6 +195,7 @@ export default function ToeflCommandCenterPage() {
           totalQuestions: totalQ,
           correctCount: finalCorrect,
           timeSpentSeconds: elapsedRef.current,
+          date: todayDateString(),
         }),
       });
       const data = await res.json();

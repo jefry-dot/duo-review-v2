@@ -18,7 +18,7 @@ import {
   useGeminiLiveSession,
   type LiveScenarioId,
 } from '@/hooks/useGeminiLiveSession';
-import { formatStudyDuration } from '@/types/database';
+import { formatStudyDuration, todayDateString } from '@/types/database';
 
 const SCENARIOS: Array<{
   id: LiveScenarioId;
@@ -103,6 +103,7 @@ export function LiveVoiceTutorClient() {
           action: 'live-summary',
           scenarioTitle: activeScenario.label,
           durationSeconds: live.durationSeconds,
+          date: todayDateString(),
           transcript: live.subtitles.map((s) => ({
             role: s.role,
             text: s.text,

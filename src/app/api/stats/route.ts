@@ -69,6 +69,7 @@ export async function GET(request: Request) {
         .from('toefl_attempts')
         .select('id, section, topic_tag, total_questions, correct_count, score_percent, estimated_score, time_spent_seconds, ai_feedback_json, created_at')
         .eq('user_id', user.id)
+        .eq('target_lang', profile.target_lang)
         .order('created_at', { ascending: false })
         .limit(50),
       supabase

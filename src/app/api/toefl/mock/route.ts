@@ -215,7 +215,13 @@ export async function POST(request: Request) {
       }));
 
     await Promise.all([
-      markDailyMissionSlot(supabase, user.id, 'English', 'drill_done'),
+      markDailyMissionSlot(
+        supabase,
+        user.id,
+        'English',
+        'drill_done',
+        typeof body.date === 'string' ? body.date : undefined
+      ),
       missedEntries.length > 0
         ? recordErrorPatterns(supabase, user.id, 'English', missedEntries)
         : Promise.resolve(),

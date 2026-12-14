@@ -260,44 +260,86 @@ export async function POST(request: Request) {
       );
     }
 
-    const { data: existing } = await supabase
-      .from('daily_missions')
-      .select('review_done, drill_done, output_done, rest_day_used')
-      .eq('user_id', user.id)
-      .eq('target_lang', profile.target_lang)
-      .eq('mission_date', today)
-      .maybeSingle();
+    const [existingRes, todayLogsRes] = await Promise.all([
+      supabase
+        .from('daily_missions')
+        .select('review_done, drill_done, output_done, rest_day_used')
+        .eq('user_id', user.id)
+        .eq('target_lang', profile.target_lang)
+        .eq('mission_date', today)
+        .maybeSingle(),
+      supabase
+        .from('review_logs')
+        .select('id')
+        .eq('user_id', user.id)
+        .eq('target_lang', profile.target_lang)
+        .eq('review_date', today)
+        .limit(1),
+    ]);
+
+    const existing = existingRes.data;
+    const hasReviewsToday = (todayLogsRes.data || []).length > 0;
 
     if (existing?.rest_day_used) {
       return NextResponse.json({ ok: true, alreadyUsed: true, restTokens: currentTokens });
     }
-    if (existing?.review_done || existing?.drill_done || existing?.output_done) {
+    if (
+      hasReviewsToday ||
+      existing?.review_done ||
+      existing?.drill_done ||
+      existing?.output_done
+    ) {
       return NextResponse.json(
-        { error: 'Streak hari ini sudah aman karena kamu sudah menyelesaikan minimal 1 slot misi!' },
+        { error: 'Streak hari ini sudah aman karena kamu sudah belajar hari ini!' },
         { status: 400 }
       );
     }
 
-    const { error: missionErr } = await supabase.from('daily_missions').upsert(
+    const nowIso = new Date().toISOString();
+    const { error: seedErr } = await supabase.from('daily_missions').upsert(
       {
         user_id: user.id,
         target_lang: profile.target_lang,
         mission_date: today,
-        rest_day_used: true,
-        updated_at: new Date().toISOString(),
+        updated_at: nowIso,
       },
-      { onConflict: 'user_id,target_lang,mission_date' }
+      { onConflict: 'user_id,target_lang,mission_date', ignoreDuplicates: true }
     );
+
+    if (seedErr) {
+      return NextResponse.json({ error: seedErr.message }, { status: 500 });
+    }
+
+    // Atomically claim rest_day_used only if still unused and no slot has completed
+    const { data: claimedRows, error: missionErr } = await supabase
+      .from('daily_missions')
+      .update({
+        rest_day_used: true,
+        updated_at: nowIso,
+      })
+      .eq('user_id', user.id)
+      .eq('target_lang', profile.target_lang)
+      .eq('mission_date', today)
+      .eq('rest_day_used', false)
+      .eq('review_done', false)
+      .eq('drill_done', false)
+      .eq('output_done', false)
+      .select('id');
 
     if (missionErr) {
       return NextResponse.json({ error: missionErr.message }, { status: 500 });
     }
 
+    if (!claimedRows || claimedRows.length === 0) {
+      return NextResponse.json({ ok: true, alreadyUsed: true, restTokens: currentTokens });
+    }
+
     const nextTokens = Math.max(0, currentTokens - 1);
     await supabase
       .from('profiles')
-      .update({ rest_tokens: nextTokens, updated_at: new Date().toISOString() })
-      .eq('id', user.id);
+      .update({ rest_tokens: nextTokens, updated_at: nowIso })
+      .eq('id', user.id)
+      .eq('rest_tokens', currentTokens);
 
     return NextResponse.json({ ok: true, restTokens: nextTokens });
   }

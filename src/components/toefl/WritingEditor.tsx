@@ -6,7 +6,7 @@ import { ExamCountdownTimer } from './ExamCountdownTimer';
 import { playSoundFx, speakBrowser } from '@/lib/audio-fx';
 import { useToast } from '@/components/providers/ToastProvider';
 import type { ToeflVocabSave } from './ReadingSplitView';
-import type { SuggestedVocabCard } from '@/types/database';
+import { todayDateString, type SuggestedVocabCard } from '@/types/database';
 
 interface WritingPromptItem {
   id: string;
@@ -87,6 +87,7 @@ export function WritingEditor({ timedMode, onSaveVocab }: WritingEditorProps) {
           topicTitle: activePrompt.title,
           essay,
           timeSpentSeconds: elapsedRef.current,
+          date: todayDateString(),
         }),
       });
       const data = await res.json();

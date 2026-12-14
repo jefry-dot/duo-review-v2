@@ -27,10 +27,22 @@ export async function POST(request: Request) {
     body = {};
   }
 
+const ALLOWED_LIVE_VOICES = new Set([
+  'Puck',
+  'Kore',
+  'Fenrir',
+  'Aoede',
+  'Charon',
+  'Zephyr',
+  'Leda',
+  'Orus',
+]);
+
   const rawScenario = String(body.scenario || 'daily') as ScenarioId;
   const scenario: ScenarioId =
     rawScenario in SCENARIO_TITLES ? rawScenario : 'daily';
-  const voice = String(body.voice || 'Puck');
+  const requestedVoice = String(body.voice || 'Puck').trim();
+  const voice = ALLOWED_LIVE_VOICES.has(requestedVoice) ? requestedVoice : 'Puck';
   const activeLang = resolveActiveTargetLang(profile.target_lang);
 
   // Pull up to 6 weak/recent words so the live voice tutor can weave them into conversation!

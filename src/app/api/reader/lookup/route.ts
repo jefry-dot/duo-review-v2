@@ -188,7 +188,10 @@ export async function POST(request: Request) {
       }
       await supabase
         .from('dictionary_cache')
-        .upsert(cacheRows, { onConflict: 'target_lang,word_normalized' });
+        .upsert(cacheRows, {
+          onConflict: 'target_lang,word_normalized',
+          ignoreDuplicates: true,
+        });
     } catch {
       // Ignore cache write errors
     }

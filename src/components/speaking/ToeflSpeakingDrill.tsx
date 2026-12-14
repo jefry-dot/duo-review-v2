@@ -126,6 +126,7 @@ export function ToeflSpeakingDrill() {
       fd.append('topicTag', activeTask.tag);
       fd.append('evalLang', 'English');
       fd.append('durationSeconds', String(recordedDuration));
+      fd.append('date', todayDateString());
 
       const res = await fetch('/api/ai/speaking-eval', {
         method: 'POST',

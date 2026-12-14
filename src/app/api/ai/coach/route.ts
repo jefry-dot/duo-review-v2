@@ -98,6 +98,7 @@ export async function POST(request: Request) {
     message?: string;
     scenarioTitle?: string;
     durationSeconds?: number;
+    date?: string;
     transcript?: Array<{ role?: string; text?: string }>;
   } = {};
   try {
@@ -209,7 +210,13 @@ export async function POST(request: Request) {
         : [];
 
       await Promise.all([
-        markDailyMissionSlot(supabase, user.id, profile.target_lang, 'output_done'),
+        markDailyMissionSlot(
+          supabase,
+          user.id,
+          profile.target_lang,
+          'output_done',
+          typeof body.date === 'string' ? body.date : undefined
+        ),
         tags.length > 0
           ? recordErrorPatterns(
               supabase,

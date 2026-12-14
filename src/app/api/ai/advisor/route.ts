@@ -238,6 +238,7 @@ export async function POST(request: Request) {
       .from('toefl_attempts')
       .select('section, score_percent')
       .eq('user_id', user.id)
+      .eq('target_lang', profile.target_lang)
       .order('created_at', { ascending: false })
       .limit(20),
   ]);

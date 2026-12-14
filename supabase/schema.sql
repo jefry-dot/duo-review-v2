@@ -392,11 +392,8 @@ create policy "Authenticated users insert dictionary_cache" on public.dictionary
   for insert to authenticated
   with check ((select auth.uid()) is not null);
 
+-- Prevent cache poisoning: existing dictionary_cache rows are immutable from client JWTs
 drop policy if exists "Authenticated users update dictionary_cache" on public.dictionary_cache;
-create policy "Authenticated users update dictionary_cache" on public.dictionary_cache
-  for update to authenticated
-  using ((select auth.uid()) is not null)
-  with check ((select auth.uid()) is not null);
 
 drop policy if exists "Users manage own reading_passages" on public.reading_passages;
 create policy "Users manage own reading_passages" on public.reading_passages

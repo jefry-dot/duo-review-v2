@@ -86,11 +86,26 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Teks TTS kosong.' }, { status: 400 });
   }
 
+  const ALLOWED_TTS_VOICES = new Set([
+    'Kore',
+    'Puck',
+    'Fenrir',
+    'Aoede',
+    'Charon',
+    'Zephyr',
+    'Leda',
+    'Orus',
+  ]);
+  const requestedVoice = String(body.voice || 'Kore').trim();
+  const safeVoice = ALLOWED_TTS_VOICES.has(requestedVoice)
+    ? requestedVoice
+    : 'Kore';
+
   try {
     const result = await synthesizeSpeechTts({
       mode: 'single',
       text: text.slice(0, 1200),
-      voice: body.voice || 'Kore',
+      voice: safeVoice,
       style: body.style || 'clear, natural American English teacher pronunciation',
     });
 

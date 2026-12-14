@@ -126,7 +126,19 @@ export function ReadingSplitView({
                   onClick={() => {
                     setPicked(idx);
                     const ok = isAnswerMatch(opt, q.answer);
-                    if (ok) setCorrectCount((c) => c + 1);
+                    if (ok) {
+                      setCorrectCount((c) => c + 1);
+                    } else if (q.skillTag) {
+                      void fetch('/api/error-patterns', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                          grammarTag: q.skillTag,
+                          sourceModule: 'toefl_reading',
+                          example: q.question.slice(0, 140),
+                        }),
+                      }).catch(() => undefined);
+                    }
                     playSoundFx(ok ? 'correct' : 'wrong');
                   }}
                   className={`block w-full rounded-xl border-2 px-4 py-3 text-left text-sm font-bold transition sm:text-base ${

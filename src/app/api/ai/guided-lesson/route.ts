@@ -86,7 +86,13 @@ export async function POST(request: Request) {
         { onConflict: 'user_id,target_lang,module_id' }
       );
     }
-    await markDailyMissionSlot(supabase, user.id, profile.target_lang, 'drill_done');
+    await markDailyMissionSlot(
+      supabase,
+      user.id,
+      profile.target_lang,
+      'drill_done',
+      typeof body.date === 'string' ? body.date : undefined
+    );
     return NextResponse.json({ saved: true });
   }
 

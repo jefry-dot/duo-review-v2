@@ -360,7 +360,19 @@ export function AudioOnlyListeningPlayer({
                   onClick={() => {
                     setPicked(idx);
                     const ok = isAnswerMatch(opt, currentQ.answer);
-                    if (ok) setCorrectCount((c) => c + 1);
+                    if (ok) {
+                      setCorrectCount((c) => c + 1);
+                    } else if (currentQ.skillTag) {
+                      void fetch('/api/error-patterns', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                          grammarTag: currentQ.skillTag,
+                          sourceModule: 'toefl_listening',
+                          example: currentQ.question.slice(0, 140),
+                        }),
+                      }).catch(() => undefined);
+                    }
                     if (qIdx + 1 >= questions.length) {
                       setAllCompleted(true);
                     }

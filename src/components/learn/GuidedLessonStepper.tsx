@@ -242,19 +242,18 @@ export function GuidedLessonStepper({
         }
       }
 
-      if (modId) {
-        const modRes = await fetch('/api/ai/guided-lesson', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            action: 'complete',
-            moduleId: modId,
-            score: pct,
-          }),
-        });
-        if (modRes.ok) {
-          onCompleted(modId);
-        }
+      const modRes = await fetch('/api/ai/guided-lesson', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'complete',
+          moduleId: modId,
+          score: pct,
+          date: todayDateString(),
+        }),
+      });
+      if (modRes.ok && modId) {
+        onCompleted(modId);
       }
 
       if (addedCount > 0) {

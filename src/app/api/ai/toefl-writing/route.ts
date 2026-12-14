@@ -101,6 +101,7 @@ export async function POST(request: Request) {
     topicTitle?: string;
     essay?: string;
     timeSpentSeconds?: number;
+    date?: string;
   } = {};
 
   try {
@@ -175,7 +176,13 @@ export async function POST(request: Request) {
         example: `${g.original} -> ${g.corrected}`,
       }));
     await Promise.all([
-      markDailyMissionSlot(supabase, user.id, 'English', 'output_done'),
+      markDailyMissionSlot(
+        supabase,
+        user.id,
+        'English',
+        'output_done',
+        typeof body.date === 'string' ? body.date : undefined
+      ),
       writingErrorEntries.length > 0
         ? recordErrorPatterns(supabase, user.id, 'English', writingErrorEntries)
         : Promise.resolve(),

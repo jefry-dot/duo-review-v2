@@ -15,9 +15,10 @@ import { FormattedToeflPrompt } from '@/lib/format-prompt';
 import { isAnswerMatch } from '@/lib/answer-matcher';
 import { playSoundFx } from '@/lib/audio-fx';
 import type { ToeflVocabSave } from './ReadingSplitView';
-import type {
-  ToeflMockQuestion,
-  ToeflMockScoreSummary,
+import {
+  todayDateString,
+  type ToeflMockQuestion,
+  type ToeflMockScoreSummary,
 } from '@/types/database';
 
 interface ToeflMiniMockProps {
@@ -110,6 +111,7 @@ export function ToeflMiniMock({ timedMode, onSaveVocab }: ToeflMiniMockProps) {
           mockTitle,
           records: finalRecords,
           timeSpentSeconds: elapsedRef.current,
+          date: todayDateString(),
         }),
       });
       const data = await res.json();

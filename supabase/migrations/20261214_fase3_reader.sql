@@ -37,12 +37,8 @@ CREATE POLICY "Authenticated users insert dictionary_cache"
   FOR INSERT TO authenticated
   WITH CHECK ((select auth.uid()) IS NOT NULL);
 
+-- Prevent cache poisoning: existing cached entries are immutable from client JWTs
 DROP POLICY IF EXISTS "Authenticated users update dictionary_cache" ON public.dictionary_cache;
-CREATE POLICY "Authenticated users update dictionary_cache"
-  ON public.dictionary_cache
-  FOR UPDATE TO authenticated
-  USING ((select auth.uid()) IS NOT NULL)
-  WITH CHECK ((select auth.uid()) IS NOT NULL);
 
 -- 2) User Saved Reading Passages
 CREATE TABLE IF NOT EXISTS public.reading_passages (
