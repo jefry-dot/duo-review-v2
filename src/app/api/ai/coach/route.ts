@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { generateAiJson } from '@/lib/ai/router';
-import { buildCoachPrompt } from '@/lib/ai/prompts';
+import { buildCoachPrompt, buildLiveSessionSummaryPrompt } from '@/lib/ai/prompts';
+import { markDailyMissionSlot, recordErrorPatterns } from '@/lib/missions';
 import type { CoachMessageContent, CoachMessageRow } from '@/types/database';
 
 function buildWelcomeMessage(targetLang: string, toeflTrack: string): CoachMessageContent {
@@ -92,11 +93,158 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  let body: { message?: string } = {};
+  let body: {
+    action?: string;
+    message?: string;
+    scenarioTitle?: string;
+    durationSeconds?: number;
+    transcript?: Array<{ role?: string; text?: string }>;
+  } = {};
   try {
-    body = (await request.json()) as { message?: string };
+    body = (await request.json()) as typeof body;
   } catch {
     return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
+  }
+
+  // SPECIAL ACTION: Post-call Live Voice Tutor summary & L1 feedback saved into Coach AI
+  if (body.action === 'live-summary') {
+    const rawTranscript = Array.isArray(body.transcript) ? body.transcript : [];
+    const cleanTranscript = rawTranscript
+      .map((t) => ({
+        role: (t.role === 'user' ? 'user' : 'model') as 'user' | 'model',
+        text: String(t.text || '').trim(),
+      }))
+      .filter((t) => t.text.length > 0)
+      .slice(-24);
+
+    if (cleanTranscript.length === 0) {
+      return NextResponse.json(
+        { error: 'Transkrip panggilan masih kosong untuk diringkas.' },
+        { status: 400 }
+      );
+    }
+
+    const scenarioTitle = String(
+      body.scenarioTitle || 'Live Voice Tutor Session'
+    ).slice(0, 80);
+    const durationSeconds = Math.max(
+      1,
+      Math.round(Number(body.durationSeconds) || 0)
+    );
+    const mins = Math.floor(durationSeconds / 60);
+    const secs = durationSeconds % 60;
+    const durLabel = mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
+
+    const userNoteText = `📞 Ringkasan Sesi Live Voice Tutor — ${scenarioTitle} (${durLabel}, ${cleanTranscript.length} giliran bicara). Tolong berikan koreksi & saran perbaikan utamaku!`;
+
+    try {
+      const prompt = buildLiveSessionSummaryPrompt({
+        targetLang: profile.target_lang,
+        cefrLevel: profile.cefr_level,
+        toeflTrack: profile.toefl_track,
+        scenarioTitle,
+        durationSeconds,
+        transcript: cleanTranscript,
+      });
+
+      const aiReply = await generateAiJson<
+        CoachMessageContent & { grammarTags?: string[] }
+      >(prompt, { tier: 'standard' });
+
+      const assistantContent: CoachMessageContent = {
+        targetText: String(aiReply.targetText || ''),
+        reading: String(aiReply.reading || `[Debrief · ${scenarioTitle}]`),
+        translation: String(aiReply.translation || ''),
+        tip: String(aiReply.tip || ''),
+        quickReplies: Array.isArray(aiReply.quickReplies)
+          ? aiReply.quickReplies.map(String).slice(0, 3)
+          : [
+              'Latih lagi kalimat koreksiku barusan',
+              'Kasih 3 frasa natural untuk topik ini',
+              'Uji aku dengan pertanyaan lanjutan',
+            ],
+      };
+
+      const { data: savedUserMsg, error: userInsertErr } = await supabase
+        .from('coach_messages')
+        .insert({
+          user_id: user.id,
+          target_lang: profile.target_lang,
+          role: 'user',
+          content_json: { text: userNoteText },
+        })
+        .select('*')
+        .single();
+
+      if (userInsertErr) {
+        return NextResponse.json(
+          { error: userInsertErr.message },
+          { status: 500 }
+        );
+      }
+
+      const { data: savedBotMsg, error: botInsertErr } = await supabase
+        .from('coach_messages')
+        .insert({
+          user_id: user.id,
+          target_lang: profile.target_lang,
+          role: 'assistant',
+          content_json: assistantContent,
+        })
+        .select('*')
+        .single();
+
+      if (botInsertErr) {
+        return NextResponse.json(
+          { error: botInsertErr.message },
+          { status: 500 }
+        );
+      }
+
+      const tags = Array.isArray(aiReply.grammarTags)
+        ? aiReply.grammarTags
+            .map((t) => String(t || '').trim())
+            .filter(Boolean)
+            .slice(0, 2)
+        : [];
+
+      await Promise.all([
+        markDailyMissionSlot(supabase, user.id, profile.target_lang, 'output_done'),
+        tags.length > 0
+          ? recordErrorPatterns(
+              supabase,
+              user.id,
+              profile.target_lang,
+              tags.map((g) => ({
+                grammarTag: g,
+                sourceModule: 'live_voice',
+                example: assistantContent.targetText || scenarioTitle,
+              }))
+            )
+          : Promise.resolve(),
+      ]);
+
+      return NextResponse.json({
+        saved: true,
+        userMessage: savedUserMsg,
+        assistantMessage: savedBotMsg || {
+          id: `live-${Date.now()}`,
+          role: 'assistant',
+          content_json: assistantContent,
+          created_at: new Date().toISOString(),
+        },
+      });
+    } catch (err) {
+      return NextResponse.json(
+        {
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Gagal menyusun ringkasan sesi ke Coach AI.',
+        },
+        { status: 503 }
+      );
+    }
   }
 
   const userMessage = String(body.message || '').trim();

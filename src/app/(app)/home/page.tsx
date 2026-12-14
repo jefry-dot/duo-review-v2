@@ -941,6 +941,24 @@ export default function TodayHubPage() {
                 Shadowing · 15s→45s · Live
               </div>
             </Link>
+            <Link
+              href="/reader"
+              className="rounded-xl border border-duo-line bg-duo-bg p-3 text-xs font-extrabold text-duo-text transition hover:border-duo-blue"
+            >
+              📖 Micro-Reader
+              <div className="mt-0.5 font-normal text-duo-muted">
+                Baca &amp; 1-Klik Mining SM-2
+              </div>
+            </Link>
+            <Link
+              href="/coach"
+              className="rounded-xl border border-duo-line bg-duo-bg p-3 text-xs font-extrabold text-duo-text transition hover:border-duo-blue"
+            >
+              💬 Coach AI
+              <div className="mt-0.5 font-normal text-duo-muted">
+                Chat &amp; Debrief Live Voice
+              </div>
+            </Link>
           </div>
 
           {uninstalledDecks.length > 0 && (

@@ -447,3 +447,59 @@ Return strict JSON:
   ]
 }`;
 }
+
+export function buildLiveSessionSummaryPrompt(params: {
+  targetLang: string;
+  cefrLevel: string;
+  toeflTrack: string;
+  scenarioTitle: string;
+  durationSeconds: number;
+  transcript: Array<{ role: 'user' | 'model'; text: string }>;
+}): string {
+  const transcriptLines = params.transcript
+    .slice(-24)
+    .map((t) => `${t.role === 'user' ? 'Learner' : 'Tutor'}: ${t.text}`)
+    .join('\n');
+
+  return `You are "Coach English & TOEFL AI" reviewing a live voice conversation for an Indonesian learner (CEFR ${params.cefrLevel}, TOEFL ${params.toeflTrack}).
+${INDO_L1_INTERFERENCE_GUIDE}
+Scenario: ${params.scenarioTitle}
+Call duration: ${Math.max(1, Math.round(params.durationSeconds))} seconds
+
+Transcript:
+"""
+${transcriptLines}
+"""
+
+Analyze the learner's spoken turns carefully and produce a crisp, motivating post-call debrief saved directly into their persistent Coach chat:
+1. "targetText": 1-2 upgraded natural English sentences rewriting the learner's key idea from the call at a more fluent native level.
+2. "reading": concise bracketed highlight of the top 1-2 phrasing or grammar upgrades (e.g. "[Upgrade: 'I very agree' -> 'I strongly agree' · Focus: Missing To-Be / Collocation]").
+3. "translation": Indonesian translation of "targetText".
+4. "tip": Structured, friendly debrief in Indonesian (3-5 sentences): what went well, 1-2 concrete L1 grammar/phrasing fixes from what they actually said, and 1 action tip for the next call.
+5. "grammarTags": array of 0-2 short grammar tags spotted in the learner's mistakes (e.g. ["Missing To-Be", "Tenses"] or [] if very clean).
+6. "quickReplies": 3 short suggested follow-up prompts the learner can tap in Coach AI to drill the takeaways.
+
+Return strict JSON: {"targetText":"","reading":"","translation":"","tip":"","grammarTags":[],"quickReplies":["","",""]}`;
+}
+
+export function buildReaderLookupPrompt(params: {
+  word: string;
+  sentence: string;
+  targetLang: string;
+  nativeLang: string;
+}): string {
+  return `You are a concise contextual dictionary for a ${params.nativeLang}-speaking learner reading ${params.targetLang}.
+Target word: "${params.word}"
+Containing sentence: "${params.sentence}"
+
+Provide accurate, concise dictionary & contextual details:
+- "lemma": base/dictionary form of the word in ${params.targetLang} (e.g. "mitigating" -> "mitigate", "studies" -> "study")
+- "pos": short part of speech (e.g. "Verb", "Noun", "Adj", "Adv", "Phrasal Verb")
+- "ipa": accurate US English IPA phonetics (e.g. "/ˈmɪt.ə.ɡeɪt/")
+- "meaningId": concise core meaning in ${params.nativeLang} (2-5 words)
+- "contextualMeaning": 1 short sentence in ${params.nativeLang} explaining its nuance specifically in this sentence
+- "sentenceTranslation": natural ${params.nativeLang} translation of the containing sentence (empty string if sentence is empty)
+- "notes": 1 short TOEFL synonym, collocation, or L1 warning in ${params.nativeLang}
+
+Return strict JSON: {"lemma":"","pos":"","ipa":"","meaningId":"","contextualMeaning":"","sentenceTranslation":"","notes":""}`;
+}

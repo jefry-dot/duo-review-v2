@@ -51,6 +51,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         ]
       : []),
     { href: '/speaking', emoji: '🎙️', label: 'Speaking Studio' },
+    ...(isEnglish ? [{ href: '/reader', emoji: '📖', label: 'Micro-Reader' }] : []),
     ...(isRussian
       ? [{ href: '/russian-write', emoji: '✍️', label: 'Tulis & Huruf' }]
       : []),
@@ -82,7 +83,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const isWideRoute = pathname.startsWith('/toefl');
+  const isWideRoute = pathname.startsWith('/toefl') || pathname.startsWith('/reader');
 
   return (
     <div className="min-h-dvh bg-duo-bg text-duo-text">

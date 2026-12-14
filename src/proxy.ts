@@ -9,6 +9,7 @@ const PROTECTED_PREFIXES = [
   '/learn',
   '/toefl',
   '/speaking',
+  '/reader',
   '/russian-write',
   '/coach',
   '/vocab',

@@ -255,6 +255,34 @@ create table if not exists public.lesson_checkpoints (
   unique(user_id, target_lang, lesson_key)
 );
 
+-- 12. Cache Kamus Micro-Reader (Hemat Kuota AI)
+create table if not exists public.dictionary_cache (
+  id uuid primary key default gen_random_uuid(),
+  target_lang text not null default 'English',
+  word_normalized text not null,
+  lemma text not null default '',
+  pos text not null default '',
+  meaning_id text not null,
+  ipa text not null default '',
+  sample_context text not null default '',
+  notes text not null default '',
+  created_at timestamptz not null default now(),
+  unique(target_lang, word_normalized)
+);
+
+-- 13. Library Bacaan Pribadi Micro-Reader
+create table if not exists public.reading_passages (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  target_lang text not null default 'English',
+  level text not null default 'B1',
+  title text not null,
+  body text not null,
+  source_note text not null default '',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
 -- Index Performa Query & Foreign Keys
 create index if not exists idx_vocab_user_lang_due on public.vocab_cards(user_id, target_lang, due_date);
 create index if not exists idx_vocab_cards_source_module on public.vocab_cards(user_id, target_lang, source_module);
@@ -269,6 +297,8 @@ create index if not exists idx_coach_user_lang_time on public.coach_messages(use
 create index if not exists idx_daily_missions_user_date on public.daily_missions(user_id, target_lang, mission_date desc);
 create index if not exists idx_error_patterns_user_count on public.error_patterns(user_id, target_lang, mistake_count desc, last_seen_at desc);
 create index if not exists idx_lesson_checkpoints_user_updated on public.lesson_checkpoints(user_id, target_lang, updated_at desc);
+create index if not exists idx_dictionary_cache_lookup on public.dictionary_cache(target_lang, word_normalized);
+create index if not exists idx_reading_passages_user_updated on public.reading_passages(user_id, target_lang, updated_at desc);
 
 -- Aktifkan Row Level Security (RLS) pada semua tabel
 alter table public.profiles enable row level security;
@@ -282,6 +312,8 @@ alter table public.coach_messages enable row level security;
 alter table public.daily_missions enable row level security;
 alter table public.error_patterns enable row level security;
 alter table public.lesson_checkpoints enable row level security;
+alter table public.dictionary_cache enable row level security;
+alter table public.reading_passages enable row level security;
 
 -- Policy RLS: setiap user authenticated hanya bisa mengelola datanya sendiri
 drop policy if exists "own_profile" on public.profiles;
@@ -346,6 +378,28 @@ create policy "Users manage own error_patterns" on public.error_patterns
 
 drop policy if exists "Users manage own lesson_checkpoints" on public.lesson_checkpoints;
 create policy "Users manage own lesson_checkpoints" on public.lesson_checkpoints
+  for all to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "Authenticated users read dictionary_cache" on public.dictionary_cache;
+create policy "Authenticated users read dictionary_cache" on public.dictionary_cache
+  for select to authenticated
+  using ((select auth.uid()) is not null);
+
+drop policy if exists "Authenticated users insert dictionary_cache" on public.dictionary_cache;
+create policy "Authenticated users insert dictionary_cache" on public.dictionary_cache
+  for insert to authenticated
+  with check ((select auth.uid()) is not null);
+
+drop policy if exists "Authenticated users update dictionary_cache" on public.dictionary_cache;
+create policy "Authenticated users update dictionary_cache" on public.dictionary_cache
+  for update to authenticated
+  using ((select auth.uid()) is not null)
+  with check ((select auth.uid()) is not null);
+
+drop policy if exists "Users manage own reading_passages" on public.reading_passages;
+create policy "Users manage own reading_passages" on public.reading_passages
   for all to authenticated
   using ((select auth.uid()) = user_id)
   with check ((select auth.uid()) = user_id);

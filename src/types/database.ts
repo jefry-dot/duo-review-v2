@@ -258,6 +258,45 @@ export interface ToeflMockScoreSummary {
   nextActionTip: string;
 }
 
+
+export interface DictionaryCacheRow {
+  id: string;
+  target_lang: string;
+  word_normalized: string;
+  lemma: string;
+  pos: string;
+  meaning_id: string;
+  ipa: string;
+  sample_context: string;
+  notes: string;
+  created_at: string;
+}
+
+export interface ReaderLookupResult {
+  word: string;
+  wordNormalized: string;
+  lemma: string;
+  pos: string;
+  ipa: string;
+  meaningId: string;
+  contextualMeaning: string;
+  sentenceTranslation: string;
+  notes: string;
+  cached: boolean;
+}
+
+export interface ReadingPassageRow {
+  id: string;
+  user_id: string;
+  target_lang: string;
+  level: string;
+  title: string;
+  body: string;
+  source_note: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export function todayDateString(): string {
   const d = new Date();
   const y = d.getFullYear();
