@@ -2,10 +2,11 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Mic, Plus, Sparkles, Volume2, X, Zap } from 'lucide-react';
+import { Camera, Mic, Volume2, Zap } from 'lucide-react';
 import { useAppContext } from '@/components/providers/AppContext';
 import { useToast } from '@/components/providers/ToastProvider';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
+import { DuolingoScanModal } from '@/components/duolingo/DuolingoScanModal';
 import { WordBankTray } from '@/components/review/WordBankTray';
 import { FeedbackBox } from '@/components/review/FeedbackBox';
 import { playSoundFx, speakBrowser } from '@/lib/audio-fx';
@@ -51,9 +52,8 @@ export default function ReviewPage() {
   const [quitModalOpen, setQuitModalOpen] = useState(false);
   const [rescheduling, setRescheduling] = useState(false);
   const [sessionMode, setSessionMode] = useState<'due' | 'practice' | 'rescue'>('due');
-  const [showQuickAdd, setShowQuickAdd] = useState(false);
-  const [quickText, setQuickText] = useState('');
-  const [quickAdding, setQuickAdding] = useState(false);
+  const [scanModalOpen, setScanModalOpen] = useState(false);
+  const [scanModalPhase, setScanModalPhase] = useState<'select' | 'manual'>('select');
   const [seedingStarter, setSeedingStarter] = useState(false);
   const pendingGradesRef = useRef<Set<Promise<void>>>(new Set());
 
@@ -753,46 +753,37 @@ export default function ReviewPage() {
     }
   };
 
-  const handleQuickAdd = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const lines = quickText
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean);
-    if (!lines.length || quickAdding) return;
+  const openScanModal = (initialPhase: 'select' | 'manual' = 'select') => {
+    setScanModalPhase(initialPhase);
+    setScanModalOpen(true);
+  };
 
-    setQuickAdding(true);
-    try {
-      const res = await fetch('/api/vocab', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mode: 'bulk',
-          targetLang: profile.target_lang,
-          text: quickText,
-          unit: 'Duolingo',
-          useAI: true,
-          date: todayDateString(),
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        toast(data.error || 'Gagal menyimpan kata.');
-        return;
-      }
-      if (data.added > 0) {
-        playSoundFx('correct');
-        toast(`✅ ${data.added} kata disimpan & siap diulang!`);
-        setQuickText('');
-        setShowQuickAdd(false);
-        await loadSummary();
-      } else if (data.skipped?.length) {
-        toast(`Kata sudah ada di daftarmu: ${data.skipped.join(', ')}`);
-      }
-    } catch {
-      toast('Gagal menghubungi server.');
-    } finally {
-      setQuickAdding(false);
+  const handleScanSaved = async (payload: {
+    logId: string;
+    startNow: boolean;
+    savedCount: number;
+    resetCount: number;
+  }) => {
+    setScanModalOpen(false);
+    playSoundFx('correct');
+    if (payload.savedCount > 0 && payload.resetCount > 0) {
+      toast(
+        `✅ ${payload.savedCount} kata baru disimpan & ${payload.resetCount} kata lama dijadwalkan hari ini!`
+      );
+    } else if (payload.savedCount > 0) {
+      toast(`✅ Tersimpan! ${payload.savedCount} kata baru siap diulang.`);
+    } else if (payload.resetCount > 0) {
+      toast(
+        `✅ ${payload.resetCount} kata dijadwalkan ulang untuk hari ini!`
+      );
+    } else {
+      toast('✅ Catatan Duolingo hari ini tersimpan!');
+    }
+    await loadSummary();
+    if (payload.startNow) {
+      void startSession(
+        payload.savedCount > 0 || payload.resetCount > 0 ? 'due' : 'practice'
+      );
     }
   };
 
@@ -830,12 +821,8 @@ export default function ReviewPage() {
   // HOME SCREEN
   const dueToday = summary?.dueToday ?? 0;
   const totalWords = summary?.totalWords ?? 0;
-  const quickLineCount = quickText
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean).length;
 
-  // MODE RINGAN: Fokus bersih ulang kosakata Duolingo + 1 klik setor kata + 1 klik latih ucap
+  // MODE RINGAN: Fokus bersih ulang kosakata Duolingo + 1 klik setor SS/PDF + 1 klik latih ucap
   if (!advancedMode) {
     const batchSize = Math.min(dueToday, 8);
     return (
@@ -848,31 +835,26 @@ export default function ReviewPage() {
                 Baru selesai main Duolingo?
               </h1>
               <p className="mx-auto mt-1.5 max-w-md text-sm text-duo-muted">
-                Ketik kata Bahasa Inggris yang baru kamu pelajari di bawah. AI otomatis isi arti, cara baca, dan contoh kalimatnya.
+                Kirim screenshot atau PDF hasil main Duolingo-mu — AI otomatis merangkum materi, menangkap kesalahan, dan menyiapkan latihan singkat.
               </p>
             </div>
 
-            <form onSubmit={handleQuickAdd} className="mt-5 space-y-3">
-              <textarea
-                rows={4}
-                value={quickText}
-                onChange={(e) => setQuickText(e.target.value)}
-                placeholder={'Satu kata per baris, contoh:\nafford\nschedule\nreluctant\nget used to'}
-                className="duo-input min-h-[112px] text-sm"
-              />
+            <div className="mx-auto mt-6 flex max-w-md flex-col gap-3">
               <button
-                type="submit"
-                disabled={quickLineCount === 0 || quickAdding}
+                type="button"
+                onClick={() => openScanModal('select')}
                 className="duo-btn duo-btn-primary w-full"
               >
-                <Sparkles className="h-4 w-4" />
-                {quickAdding
-                  ? 'AI sedang menyiapkan kartu...'
-                  : quickLineCount > 0
-                    ? `Simpan ${quickLineCount} Kata & Siap Ulang`
-                    : 'Ketik minimal 1 kata di atas'}
+                <Camera className="h-4 w-4" /> Setor SS / PDF Duolingo
               </button>
-            </form>
+              <button
+                type="button"
+                onClick={() => openScanModal('manual')}
+                className="text-xs font-extrabold text-duo-blue hover:underline"
+              >
+                Atau ketik kata manual →
+              </button>
+            </div>
 
             <div className="mt-5 border-t border-duo-line pt-4 text-center">
               <button
@@ -902,7 +884,7 @@ export default function ReviewPage() {
                 {loadingSummary
                   ? 'Menyiapkan kartumu...'
                   : dueToday === 0
-                    ? `Keren! Semua ${totalWords} katamu aman hari ini. Mau ulang santai atau setor kata baru?`
+                    ? `Keren! Semua ${totalWords} katamu aman hari ini. Mau ulang santai atau setor SS Duolingo baru?`
                     : `${totalWords} total kata · ${summary?.mature ?? 0} sudah hafal kuat`}
               </p>
 
@@ -931,10 +913,10 @@ export default function ReviewPage() {
                 <div className="grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
-                    onClick={() => setShowQuickAdd((v) => !v)}
+                    onClick={() => openScanModal('select')}
                     className="duo-btn duo-btn-blue w-full text-xs"
                   >
-                    <Plus className="h-4 w-4" /> Setor Kata
+                    <Camera className="h-4 w-4" /> Setor SS / PDF
                   </button>
                   <Link
                     href="/speaking"
@@ -956,49 +938,16 @@ export default function ReviewPage() {
                 )}
               </div>
             </div>
-
-            {showQuickAdd && (
-              <form
-                onSubmit={handleQuickAdd}
-                className="duo-card space-y-3 p-5 animate-fade-in"
-              >
-                <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-black text-duo-blue">
-                    ➕ Setor Kata Baru dari Duolingo
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => setShowQuickAdd(false)}
-                    className="text-duo-muted hover:text-duo-text"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-                <p className="text-xs text-duo-muted">
-                  Tulis 1 kata per baris (nggak perlu tulis artinya — AI langsung lengkapi otomatis).
-                </p>
-                <textarea
-                  rows={3}
-                  autoFocus
-                  value={quickText}
-                  onChange={(e) => setQuickText(e.target.value)}
-                  placeholder={'afford\nreluctant\nget used to'}
-                  className="duo-input min-h-[88px] text-sm"
-                />
-                <button
-                  type="submit"
-                  disabled={quickLineCount === 0 || quickAdding}
-                  className="duo-btn duo-btn-primary w-full text-sm"
-                >
-                  <Sparkles className="h-4 w-4" />
-                  {quickAdding
-                    ? 'Menyimpan & melengkapi arti...'
-                    : `Simpan ${quickLineCount || ''} Kata`}
-                </button>
-              </form>
-            )}
           </>
         )}
+
+        <DuolingoScanModal
+          open={scanModalOpen}
+          initialPhase={scanModalPhase}
+          onClose={() => setScanModalOpen(false)}
+          onSaved={(payload) => void handleScanSaved(payload)}
+          onFallbackManualSaved={() => void loadSummary()}
+        />
       </div>
     );
   }
@@ -1062,6 +1011,14 @@ export default function ReviewPage() {
                 : '🗓️ Rapikan Sisa Antrean ke 2–4 Hari (Tanpa Reset SM-2)'}
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => openScanModal('select')}
+            className="duo-btn duo-btn-blue w-full"
+          >
+            <Camera className="h-4 w-4" /> Setor SS / PDF Duolingo
+          </button>
 
           <button
             type="button"
@@ -1149,6 +1106,14 @@ export default function ReviewPage() {
           </li>
         </ul>
       </div>
+
+      <DuolingoScanModal
+        open={scanModalOpen}
+        initialPhase={scanModalPhase}
+        onClose={() => setScanModalOpen(false)}
+        onSaved={(payload) => void handleScanSaved(payload)}
+        onFallbackManualSaved={() => void loadSummary()}
+      />
     </div>
   );
 }

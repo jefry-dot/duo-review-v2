@@ -1,10 +1,12 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Download, Plus, Upload, X } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { Camera, Download, Plus, Upload, X } from 'lucide-react';
 import { useAppContext } from '@/components/providers/AppContext';
 import { useToast } from '@/components/providers/ToastProvider';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
+import { DuolingoScanModal } from '@/components/duolingo/DuolingoScanModal';
 import {
   VocabFilterBar,
   type VocabSourceFilter,
@@ -35,6 +37,7 @@ const MISTAKE_SOURCES = new Set([
 ]);
 
 export default function VocabPage() {
+  const router = useRouter();
   const { profile, advancedMode } = useAppContext();
   const { toast } = useToast();
 
@@ -55,6 +58,7 @@ export default function VocabPage() {
   // Modals
   const [editing, setEditing] = useState<VocabCard | null>(null);
   const [csvModalOpen, setCsvModalOpen] = useState(false);
+  const [scanModalOpen, setScanModalOpen] = useState(false);
   const [deletingCard, setDeletingCard] = useState<VocabCard | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [seedingDeck, setSeedingDeck] = useState<string | null>(null);
@@ -280,10 +284,17 @@ export default function VocabPage() {
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
+              onClick={() => setScanModalOpen(true)}
+              className="duo-btn duo-btn-blue text-xs"
+            >
+              <Camera className="h-4 w-4" /> Setor SS / PDF
+            </button>
+            <button
+              type="button"
               onClick={() => setShowAddPanel((v) => !v)}
               className="duo-btn duo-btn-primary text-xs"
             >
-              <Plus className="h-4 w-4" /> {advancedMode ? 'Tambah Kata' : 'Setor Kata Baru'}
+              <Plus className="h-4 w-4" /> {advancedMode ? 'Tambah Kata' : 'Ketik Manual'}
             </button>
             {advancedMode && (
               <button
@@ -438,6 +449,28 @@ export default function VocabPage() {
         existingWordSet={existingWordSet}
         onClose={() => setCsvModalOpen(false)}
         onImported={loadWords}
+      />
+
+      <DuolingoScanModal
+        open={scanModalOpen}
+        onClose={() => setScanModalOpen(false)}
+        onSaved={(payload) => {
+          setScanModalOpen(false);
+          playSoundFx('correct');
+          toast(
+            payload.savedCount > 0
+              ? `✅ ${payload.savedCount} kata baru ditambahkan dari SS Duolingo!`
+              : payload.resetCount > 0
+                ? `✅ ${payload.resetCount} kata dijadwalkan ulang hari ini!`
+                : '✅ Catatan Duolingo tersimpan!'
+          );
+          if (payload.startNow) {
+            router.push('/review');
+          } else {
+            void loadWords();
+          }
+        }}
+        onFallbackManualSaved={() => void loadWords()}
       />
 
       <ConfirmModal
