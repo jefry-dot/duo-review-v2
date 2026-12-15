@@ -67,13 +67,13 @@ export async function proxy(request: NextRequest) {
 
   if (user && !ENABLE_MULTILANG && pathname.startsWith('/russian-write')) {
     const homeUrl = request.nextUrl.clone();
-    homeUrl.pathname = '/home';
+    homeUrl.pathname = '/review';
     return NextResponse.redirect(homeUrl);
   }
 
   if (user && pathname === '/login') {
     const homeUrl = request.nextUrl.clone();
-    homeUrl.pathname = '/home';
+    homeUrl.pathname = '/review';
     return NextResponse.redirect(homeUrl);
   }
 

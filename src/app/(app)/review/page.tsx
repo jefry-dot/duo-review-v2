@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Volume2, Zap } from 'lucide-react';
+import { Mic, Plus, Sparkles, Volume2, X, Zap } from 'lucide-react';
 import { useAppContext } from '@/components/providers/AppContext';
 import { useToast } from '@/components/providers/ToastProvider';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
@@ -30,7 +30,7 @@ interface SummaryStats {
 type ViewPhase = 'home' | 'loading' | 'session' | 'done';
 
 export default function ReviewPage() {
-  const { profile, setStreak } = useAppContext();
+  const { profile, advancedMode, setStreak } = useAppContext();
   const { toast } = useToast();
 
   const [phase, setPhase] = useState<ViewPhase>('home');
@@ -51,6 +51,10 @@ export default function ReviewPage() {
   const [quitModalOpen, setQuitModalOpen] = useState(false);
   const [rescheduling, setRescheduling] = useState(false);
   const [sessionMode, setSessionMode] = useState<'due' | 'practice' | 'rescue'>('due');
+  const [showQuickAdd, setShowQuickAdd] = useState(false);
+  const [quickText, setQuickText] = useState('');
+  const [quickAdding, setQuickAdding] = useState(false);
+  const [seedingStarter, setSeedingStarter] = useState(false);
   const pendingGradesRef = useRef<Set<Promise<void>>>(new Set());
 
   const loadSummary = useCallback(async () => {
@@ -118,7 +122,7 @@ export default function ReviewPage() {
     setPhase('loading');
     try {
       const today = todayDateString();
-      const limit = mode === 'rescue' ? 12 : 15;
+      const limit = mode === 'rescue' ? 10 : advancedMode ? 15 : 8;
       const res = await fetch(
         `/api/review/session?mode=${mode}&limit=${limit}&date=${encodeURIComponent(today)}`,
         { cache: 'no-store' }
@@ -438,17 +442,23 @@ export default function ReviewPage() {
               setPhase('home');
               void loadSummary();
             }}
-            className="duo-btn duo-btn-primary sm:min-w-[200px]"
+            className="duo-btn duo-btn-primary sm:min-w-[170px]"
           >
-            Kembali ke Beranda
+            Selesai
           </button>
           <button
             type="button"
             onClick={() => void startSession('practice')}
-            className="duo-btn duo-btn-blue sm:min-w-[200px]"
+            className="duo-btn duo-btn-blue sm:min-w-[170px]"
           >
-            ⚡ Latihan Lagi
+            ⚡ Ulang {advancedMode ? 'Lagi' : '8 Kata Lagi'}
           </button>
+          <Link
+            href="/speaking"
+            className="duo-btn duo-btn-ghost sm:min-w-[170px]"
+          >
+            <Mic className="h-4 w-4 text-duo-green" /> Latih Ucap
+          </Link>
         </div>
       </div>
     );
@@ -476,7 +486,7 @@ export default function ReviewPage() {
         <div key={`${currentQuestion.id}-${index}`} className="duo-card p-5 sm:p-6">
           <div className="mb-3 flex flex-wrap items-center gap-2 text-xs font-extrabold tracking-wider text-duo-muted uppercase">
             <span>{getQuestionTitle(currentQuestion)}</span>
-            {sessionMode === 'rescue' && (
+            {advancedMode && sessionMode === 'rescue' && (
               <span className="rounded-md bg-duo-yellow/20 px-2 py-0.5 text-[10px] text-duo-yellow normal-case">
                 🚑 5-Minute Rescue
               </span>
@@ -486,11 +496,11 @@ export default function ReviewPage() {
                 ⚡ Latihan Bebas
               </span>
             )}
-            {currentQuestion.cached ? (
+            {advancedMode && currentQuestion.cached ? (
               <span className="rounded-md border border-duo-green/50 bg-duo-green/12 px-2 py-0.5 text-[10px] text-duo-green normal-case">
                 ⚡ Bank Soal
               </span>
-            ) : currentQuestion.ai ? (
+            ) : advancedMode && currentQuestion.ai ? (
               <span className="rounded-md border border-duo-blue/40 bg-duo-blue/15 px-2 py-0.5 text-[10px] text-duo-blue normal-case">
                 ✨ AI
               </span>
@@ -743,9 +753,255 @@ export default function ReviewPage() {
     }
   };
 
+  const handleQuickAdd = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const lines = quickText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (!lines.length || quickAdding) return;
+
+    setQuickAdding(true);
+    try {
+      const res = await fetch('/api/vocab', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'bulk',
+          targetLang: profile.target_lang,
+          text: quickText,
+          unit: 'Duolingo',
+          useAI: true,
+          date: todayDateString(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast(data.error || 'Gagal menyimpan kata.');
+        return;
+      }
+      if (data.added > 0) {
+        playSoundFx('correct');
+        toast(`✅ ${data.added} kata disimpan & siap diulang!`);
+        setQuickText('');
+        setShowQuickAdd(false);
+        await loadSummary();
+      } else if (data.skipped?.length) {
+        toast(`Kata sudah ada di daftarmu: ${data.skipped.join(', ')}`);
+      }
+    } catch {
+      toast('Gagal menghubungi server.');
+    } finally {
+      setQuickAdding(false);
+    }
+  };
+
+  const handleSeedQuickStarter = async () => {
+    setSeedingStarter(true);
+    try {
+      const res = await fetch('/api/home', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'seed-starter-deck',
+          date: todayDateString(),
+          deckId: 'oxford_core',
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        playSoundFx('correct');
+        toast(
+          data.seededCount > 0
+            ? `✅ ${data.seededCount} kata harian siap diulang!`
+            : 'Paket kata harian sudah ada di daftarmu.'
+        );
+        await loadSummary();
+      } else {
+        toast(data.error || 'Gagal memasang kata harian.');
+      }
+    } catch {
+      toast('Gagal menghubungi server.');
+    } finally {
+      setSeedingStarter(false);
+    }
+  };
+
   // HOME SCREEN
   const dueToday = summary?.dueToday ?? 0;
   const totalWords = summary?.totalWords ?? 0;
+  const quickLineCount = quickText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean).length;
+
+  // MODE RINGAN: Fokus bersih ulang kosakata Duolingo + 1 klik setor kata + 1 klik latih ucap
+  if (!advancedMode) {
+    const batchSize = Math.min(dueToday, 8);
+    return (
+      <div className="space-y-4 animate-fade-in">
+        {!loadingSummary && totalWords === 0 ? (
+          <div className="duo-card p-6 sm:p-8">
+            <div className="text-center">
+              <div className="text-5xl">🦉</div>
+              <h1 className="mt-3 text-2xl font-black text-duo-text">
+                Baru selesai main Duolingo?
+              </h1>
+              <p className="mx-auto mt-1.5 max-w-md text-sm text-duo-muted">
+                Ketik kata Bahasa Inggris yang baru kamu pelajari di bawah. AI otomatis isi arti, cara baca, dan contoh kalimatnya.
+              </p>
+            </div>
+
+            <form onSubmit={handleQuickAdd} className="mt-5 space-y-3">
+              <textarea
+                rows={4}
+                value={quickText}
+                onChange={(e) => setQuickText(e.target.value)}
+                placeholder={'Satu kata per baris, contoh:\nafford\nschedule\nreluctant\nget used to'}
+                className="duo-input min-h-[112px] text-sm"
+              />
+              <button
+                type="submit"
+                disabled={quickLineCount === 0 || quickAdding}
+                className="duo-btn duo-btn-primary w-full"
+              >
+                <Sparkles className="h-4 w-4" />
+                {quickAdding
+                  ? 'AI sedang menyiapkan kartu...'
+                  : quickLineCount > 0
+                    ? `Simpan ${quickLineCount} Kata & Siap Ulang`
+                    : 'Ketik minimal 1 kata di atas'}
+              </button>
+            </form>
+
+            <div className="mt-5 border-t border-duo-line pt-4 text-center">
+              <button
+                type="button"
+                disabled={seedingStarter}
+                onClick={() => void handleSeedQuickStarter()}
+                className="text-xs font-extrabold text-duo-blue hover:underline disabled:opacity-50"
+              >
+                {seedingStarter
+                  ? 'Memasang 15 kata harian...'
+                  : 'Atau coba dulu pakai 15 kata harian siap pakai →'}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="duo-card p-6 text-center sm:p-8">
+              <div className="text-xs font-extrabold tracking-widest text-duo-muted uppercase">
+                {dueToday > 0 ? 'SIAP DIULANG HARI INI' : 'ANTREAN HARI INI BERES'}
+              </div>
+
+              <div className="my-2 text-6xl font-black text-duo-green tabular-nums">
+                {loadingSummary ? '–' : dueToday === 0 ? '🎉' : dueToday}
+              </div>
+
+              <p className="mx-auto max-w-sm text-sm text-duo-muted">
+                {loadingSummary
+                  ? 'Menyiapkan kartumu...'
+                  : dueToday === 0
+                    ? `Keren! Semua ${totalWords} katamu aman hari ini. Mau ulang santai atau setor kata baru?`
+                    : `${totalWords} total kata · ${summary?.mature ?? 0} sudah hafal kuat`}
+              </p>
+
+              <div className="mx-auto mt-6 flex max-w-md flex-col gap-3">
+                {dueToday > 0 ? (
+                  <button
+                    type="button"
+                    disabled={loadingSummary}
+                    onClick={() => void startSession('due')}
+                    className="duo-btn duo-btn-primary w-full"
+                  >
+                    Mulai Ulang ({batchSize} Kata · ±2 Menit)
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={loadingSummary || totalWords === 0}
+                    onClick={() => void startSession('practice')}
+                    className="duo-btn duo-btn-primary w-full"
+                  >
+                    <Zap className="h-4 w-4" />
+                    Ulang Acak 8 Kata
+                  </button>
+                )}
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowQuickAdd((v) => !v)}
+                    className="duo-btn duo-btn-blue w-full text-xs"
+                  >
+                    <Plus className="h-4 w-4" /> Setor Kata
+                  </button>
+                  <Link
+                    href="/speaking"
+                    className="duo-btn duo-btn-ghost w-full text-xs"
+                  >
+                    <Mic className="h-4 w-4 text-duo-green" /> Latih Ucap
+                  </Link>
+                </div>
+
+                {dueToday > 0 && (
+                  <button
+                    type="button"
+                    disabled={loadingSummary}
+                    onClick={() => void startSession('practice')}
+                    className="mt-1 text-xs font-bold text-duo-muted hover:text-duo-text"
+                  >
+                    ⚡ Ulang acak kapan saja ({totalWords} kata)
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {showQuickAdd && (
+              <form
+                onSubmit={handleQuickAdd}
+                className="duo-card space-y-3 p-5 animate-fade-in"
+              >
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-black text-duo-blue">
+                    ➕ Setor Kata Baru dari Duolingo
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setShowQuickAdd(false)}
+                    className="text-duo-muted hover:text-duo-text"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <p className="text-xs text-duo-muted">
+                  Tulis 1 kata per baris (nggak perlu tulis artinya — AI langsung lengkapi otomatis).
+                </p>
+                <textarea
+                  rows={3}
+                  autoFocus
+                  value={quickText}
+                  onChange={(e) => setQuickText(e.target.value)}
+                  placeholder={'afford\nreluctant\nget used to'}
+                  className="duo-input min-h-[88px] text-sm"
+                />
+                <button
+                  type="submit"
+                  disabled={quickLineCount === 0 || quickAdding}
+                  className="duo-btn duo-btn-primary w-full text-sm"
+                >
+                  <Sparkles className="h-4 w-4" />
+                  {quickAdding
+                    ? 'Menyimpan & melengkapi arti...'
+                    : `Simpan ${quickLineCount || ''} Kata`}
+                </button>
+              </form>
+            )}
+          </>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4 animate-fade-in">

@@ -6,11 +6,7 @@ import { createClient } from '@/lib/supabase/client';
 import { getSupabaseEnv } from '@/lib/supabase/config';
 import { useToast } from '@/components/providers/ToastProvider';
 import { DEFAULT_TARGET_LANG, ENABLE_MULTILANG } from '@/lib/feature-flags';
-import {
-  SUPPORTED_LANGUAGES,
-  TOEFL_TRACKS,
-  type ToeflTrack,
-} from '@/types/database';
+import { SUPPORTED_LANGUAGES } from '@/types/database';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -29,16 +25,14 @@ export default function LoginPage() {
   const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regTargetLang, setRegTargetLang] = useState('English');
-  const [regNativeLang, setRegNativeLang] = useState('Indonesian');
-  const [regToeflTrack, setRegToeflTrack] = useState<ToeflTrack>('ITP');
 
   const getSafeNextPath = (): string => {
-    if (typeof window === 'undefined') return '/home';
+    if (typeof window === 'undefined') return '/review';
     const next = new URLSearchParams(window.location.search).get('next') || '';
     if (next.startsWith('/') && !next.startsWith('//') && next !== '/login') {
       return next;
     }
-    return '/home';
+    return '/review';
   };
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -113,8 +107,8 @@ export default function LoginPage() {
           data: {
             username: cleanUser,
             target_lang: ENABLE_MULTILANG ? regTargetLang : DEFAULT_TARGET_LANG,
-            native_lang: regNativeLang.trim() || 'Indonesian',
-            toefl_track: regToeflTrack,
+            native_lang: 'Indonesian',
+            toefl_track: 'ITP',
           },
         },
       });
@@ -150,10 +144,10 @@ export default function LoginPage() {
           <div className="text-center">
             <div className="mb-2 text-5xl">🦉</div>
             <h1 className="text-2xl font-black tracking-tight text-duo-text">
-              Duo-Review <span className="text-duo-blue">V2</span>
+              Duo-Review
             </h1>
             <p className="mt-1 mb-5 text-sm text-duo-muted">
-              SM-2 Spaced Repetition · TOEFL ITP/iBT · Speaking &amp; Live AI
+              Ulang Kosakata Duolingo · Latih Ucap &amp; Ngobrol Santai
             </p>
           </div>
 
@@ -285,58 +279,24 @@ export default function LoginPage() {
                 />
               </div>
 
-              <div className={`grid grid-cols-1 gap-3 ${ENABLE_MULTILANG ? 'sm:grid-cols-2' : ''}`}>
-                {ENABLE_MULTILANG && (
-                  <div>
-                    <label className="mb-1 block text-xs font-extrabold tracking-wider text-duo-muted uppercase">
-                      Bahasa Target
-                    </label>
-                    <select
-                      value={regTargetLang}
-                      onChange={(e) => setRegTargetLang(e.target.value)}
-                      className="duo-input"
-                    >
-                      {SUPPORTED_LANGUAGES.map((lang) => (
-                        <option key={lang} value={lang}>
-                          {lang}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-
+              {ENABLE_MULTILANG && (
                 <div>
                   <label className="mb-1 block text-xs font-extrabold tracking-wider text-duo-muted uppercase">
-                    Track TOEFL
+                    Bahasa Target
                   </label>
                   <select
-                    value={regToeflTrack}
-                    onChange={(e) =>
-                      setRegToeflTrack(e.target.value as ToeflTrack)
-                    }
+                    value={regTargetLang}
+                    onChange={(e) => setRegTargetLang(e.target.value)}
                     className="duo-input"
                   >
-                    {TOEFL_TRACKS.map((t) => (
-                      <option key={t} value={t}>
-                        TOEFL {t}
+                    {SUPPORTED_LANGUAGES.map((lang) => (
+                      <option key={lang} value={lang}>
+                        {lang}
                       </option>
                     ))}
                   </select>
                 </div>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-extrabold tracking-wider text-duo-muted uppercase">
-                  Bahasa Penjelasan
-                </label>
-                <input
-                  type="text"
-                  value={regNativeLang}
-                  onChange={(e) => setRegNativeLang(e.target.value)}
-                  placeholder="Indonesian"
-                  className="duo-input"
-                />
-              </div>
+              )}
 
               <button
                 type="submit"

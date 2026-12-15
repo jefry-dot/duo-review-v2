@@ -35,7 +35,7 @@ const MISTAKE_SOURCES = new Set([
 ]);
 
 export default function VocabPage() {
-  const { profile } = useAppContext();
+  const { profile, advancedMode } = useAppContext();
   const { toast } = useToast();
 
   const [words, setWords] = useState<VocabCard[]>([]);
@@ -86,6 +86,9 @@ export default function VocabPage() {
       .then((data: { words?: VocabCard[] } | null) => {
         if (active && data?.words) {
           setWords(data.words);
+          if (data.words.length === 0) {
+            setShowAddPanel(true);
+          }
         }
       })
       .catch(() => {
@@ -265,10 +268,12 @@ export default function VocabPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-xl font-black text-duo-text">
-              📚 Kosakata {profile.target_lang}
+              📚 {advancedMode ? `Kosakata ${profile.target_lang}` : 'Kosakata Saya'}
             </h1>
             <p className="mt-0.5 text-xs text-duo-muted">
-              {words.length} kartu tersimpan · filter status SM-2 &amp; Mistake Bank
+              {advancedMode
+                ? `${words.length} kartu tersimpan · filter status SM-2 & Mistake Bank`
+                : `${words.length} kata tersimpan dari Duolingo & latihanmu`}
             </p>
           </div>
 
@@ -278,15 +283,17 @@ export default function VocabPage() {
               onClick={() => setShowAddPanel((v) => !v)}
               className="duo-btn duo-btn-primary text-xs"
             >
-              <Plus className="h-4 w-4" /> Tambah Kata
+              <Plus className="h-4 w-4" /> {advancedMode ? 'Tambah Kata' : 'Setor Kata Baru'}
             </button>
-            <button
-              type="button"
-              onClick={() => setCsvModalOpen(true)}
-              className="duo-btn duo-btn-blue text-xs"
-            >
-              <Upload className="h-4 w-4" /> Import CSV V1
-            </button>
+            {advancedMode && (
+              <button
+                type="button"
+                onClick={() => setCsvModalOpen(true)}
+                className="duo-btn duo-btn-blue text-xs"
+              >
+                <Upload className="h-4 w-4" /> Import CSV V1
+              </button>
+            )}
           </div>
         </div>
 
@@ -309,24 +316,35 @@ export default function VocabPage() {
               </button>
             </div>
             <p className="text-xs text-duo-muted">
-              Satu kata per baris: <code>kata - arti</code> atau ketik{' '}
-              <code>kata</code> saja agar AI melengkapi arti, IPA, dan contoh kalimat.
+              Satu kata per baris — cukup ketik katanya saja (misal <code>afford</code>) biar AI otomatis isi arti &amp; contohnya.
             </p>
             <textarea
               rows={4}
               value={bulkText}
               onChange={(e) => setBulkText(e.target.value)}
-              placeholder={'abundant - melimpah\ninevitable - tak terhindarkan\nclarify - memperjelas'}
+              placeholder={'afford\nreluctant\nschedule\nget used to'}
               className="duo-input min-h-[104px]"
             />
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <input
-                type="text"
-                value={unitTag}
-                onChange={(e) => setUnitTag(e.target.value)}
-                placeholder="Tag Unit / Topik (opsional)"
-                className="duo-input"
-              />
+            {advancedMode ? (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <input
+                  type="text"
+                  value={unitTag}
+                  onChange={(e) => setUnitTag(e.target.value)}
+                  placeholder="Tag Unit / Topik (opsional)"
+                  className="duo-input"
+                />
+                <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-duo-line bg-duo-bg px-3 py-2 text-xs font-bold text-duo-text">
+                  <input
+                    type="checkbox"
+                    checked={useAiEnrich}
+                    onChange={(e) => setUseAiEnrich(e.target.checked)}
+                    className="h-4 w-4 accent-duo-green"
+                  />
+                  <span>Lengkapi arti, IPA &amp; contoh pakai AI ✨</span>
+                </label>
+              </div>
+            ) : (
               <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-duo-line bg-duo-bg px-3 py-2 text-xs font-bold text-duo-text">
                 <input
                   type="checkbox"
@@ -334,9 +352,9 @@ export default function VocabPage() {
                   onChange={(e) => setUseAiEnrich(e.target.checked)}
                   className="h-4 w-4 accent-duo-green"
                 />
-                <span>Lengkapi arti, IPA &amp; contoh pakai AI ✨</span>
+                <span>Isi arti &amp; contoh kalimat otomatis pakai AI ✨</span>
               </label>
-            </div>
+            )}
             <button
               type="submit"
               disabled={detectedCount === 0 || adding}
@@ -360,10 +378,12 @@ export default function VocabPage() {
         {!loading && words.length < 15 && profile.target_lang === 'English' && (
           <div className="mt-4 rounded-xl border border-duo-green/35 bg-duo-green/[0.06] p-3.5">
             <div className="text-xs font-black text-duo-green uppercase">
-              📦 Starter Deck Siap Pakai (Gratis · 0 Kuota AI)
+              {advancedMode
+                ? '📦 Starter Deck Siap Pakai (Gratis · 0 Kuota AI)'
+                : '📦 Butuh kata cepat buat mulai latihan?'}
             </div>
             <div className="mt-2 flex flex-wrap gap-2">
-              {STARTER_DECKS.map((d) => (
+              {(advancedMode ? STARTER_DECKS : STARTER_DECKS.slice(0, 2)).map((d) => (
                 <button
                   key={d.id}
                   type="button"

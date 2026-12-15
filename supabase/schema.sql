@@ -283,6 +283,25 @@ create table if not exists public.reading_passages (
   updated_at timestamptz not null default now()
 );
 
+-- 14. Jurnal Harian Duolingo Companion (Scan Multi-SS & PDF)
+create table if not exists public.duolingo_logs (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  target_lang text not null default 'English',
+  log_date date not null default current_date,
+  source_type text not null default 'images' check (source_type in ('images', 'pdf', 'mixed')),
+  page_count integer not null default 1 check (page_count >= 1),
+  summary_title text not null,
+  activity_summary text not null default '',
+  estimated_level text not null default '',
+  topics_json jsonb not null default '[]'::jsonb,
+  patterns_json jsonb not null default '[]'::jsonb,
+  mistakes_json jsonb not null default '[]'::jsonb,
+  words_saved_count integer not null default 0 check (words_saved_count >= 0),
+  saved_words_json jsonb not null default '[]'::jsonb,
+  created_at timestamptz not null default now()
+);
+
 -- Index Performa Query & Foreign Keys
 create index if not exists idx_vocab_user_lang_due on public.vocab_cards(user_id, target_lang, due_date);
 create index if not exists idx_vocab_cards_source_module on public.vocab_cards(user_id, target_lang, source_module);
@@ -299,6 +318,7 @@ create index if not exists idx_error_patterns_user_count on public.error_pattern
 create index if not exists idx_lesson_checkpoints_user_updated on public.lesson_checkpoints(user_id, target_lang, updated_at desc);
 create index if not exists idx_dictionary_cache_lookup on public.dictionary_cache(target_lang, word_normalized);
 create index if not exists idx_reading_passages_user_updated on public.reading_passages(user_id, target_lang, updated_at desc);
+create index if not exists idx_duolingo_logs_user_lang_date on public.duolingo_logs(user_id, target_lang, log_date desc, created_at desc);
 
 -- Aktifkan Row Level Security (RLS) pada semua tabel
 alter table public.profiles enable row level security;
@@ -314,6 +334,7 @@ alter table public.error_patterns enable row level security;
 alter table public.lesson_checkpoints enable row level security;
 alter table public.dictionary_cache enable row level security;
 alter table public.reading_passages enable row level security;
+alter table public.duolingo_logs enable row level security;
 
 -- Policy RLS: setiap user authenticated hanya bisa mengelola datanya sendiri
 drop policy if exists "own_profile" on public.profiles;
@@ -397,6 +418,12 @@ drop policy if exists "Authenticated users update dictionary_cache" on public.di
 
 drop policy if exists "Users manage own reading_passages" on public.reading_passages;
 create policy "Users manage own reading_passages" on public.reading_passages
+  for all to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "own_duolingo_logs" on public.duolingo_logs;
+create policy "own_duolingo_logs" on public.duolingo_logs
   for all to authenticated
   using ((select auth.uid()) = user_id)
   with check ((select auth.uid()) = user_id);

@@ -7,6 +7,7 @@ import React, {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import { resolveActiveTargetLang } from '@/lib/feature-flags';
 import { todayDateString, type UserProfile } from '@/types/database';
@@ -16,9 +17,43 @@ interface AppContextValue {
   streak: number;
   todaySeconds: number;
   totalSeconds: number;
+  advancedMode: boolean;
+  setAdvancedMode: (next: boolean) => void;
   updateProfileState: (next: Partial<UserProfile>) => void;
   setStreak: (n: number) => void;
   refreshStudyTime: () => Promise<void>;
+}
+
+const ADVANCED_MODE_STORAGE_KEY = 'duo_review_advanced_mode';
+const advancedModeListeners = new Set<() => void>();
+
+function subscribeAdvancedMode(onStoreChange: () => void): () => void {
+  advancedModeListeners.add(onStoreChange);
+  if (typeof window === 'undefined') {
+    return () => {
+      advancedModeListeners.delete(onStoreChange);
+    };
+  }
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === ADVANCED_MODE_STORAGE_KEY) onStoreChange();
+  };
+  window.addEventListener('storage', onStorage);
+  return () => {
+    advancedModeListeners.delete(onStoreChange);
+    window.removeEventListener('storage', onStorage);
+  };
+}
+
+function getAdvancedModeSnapshot(): boolean {
+  try {
+    return window.localStorage.getItem(ADVANCED_MODE_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function getAdvancedModeServerSnapshot(): boolean {
+  return false;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -54,6 +89,20 @@ export function AppProvider({
   const [streak, setStreak] = useState<number>(initialStreak);
   const [todaySeconds, setTodaySeconds] = useState<number>(initialTodaySeconds);
   const [totalSeconds, setTotalSeconds] = useState<number>(initialTotalSeconds);
+  const advancedMode = useSyncExternalStore(
+    subscribeAdvancedMode,
+    getAdvancedModeSnapshot,
+    getAdvancedModeServerSnapshot
+  );
+
+  const setAdvancedMode = useCallback((next: boolean) => {
+    try {
+      window.localStorage.setItem(ADVANCED_MODE_STORAGE_KEY, next ? 'true' : 'false');
+    } catch {
+      // Ignore storage access error
+    }
+    advancedModeListeners.forEach((listener) => listener());
+  }, []);
 
   const pendingDeltaRef = useRef<number>(0);
   const flushingRef = useRef<boolean>(false);
@@ -208,6 +257,8 @@ export function AppProvider({
         streak,
         todaySeconds,
         totalSeconds,
+        advancedMode,
+        setAdvancedMode,
         updateProfileState,
         setStreak,
         refreshStudyTime,

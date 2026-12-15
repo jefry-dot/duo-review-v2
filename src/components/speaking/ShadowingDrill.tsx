@@ -108,7 +108,7 @@ export function ShadowingDrill() {
     return () => stopModelAudio();
   }, [stopModelAudio]);
 
-  // Pull up to 4 example sentences from user's own vocab cards!
+  // Pull up to 6 items from user's own vocab cards (with example sentence or word itself)!
   useEffect(() => {
     let active = true;
     fetch(`/api/vocab?lang=${encodeURIComponent(profile.target_lang)}`)
@@ -116,19 +116,24 @@ export function ShadowingDrill() {
       .then((d: { words?: VocabCard[] } | null) => {
         if (!active) return;
         const custom = (d?.words || [])
-          .filter((w) => w.example && w.example.trim().length > 8)
-          .slice(0, 4)
-          .map((w) => ({
-            id: `vocab_${w.id}`,
-            label: `Kosakataku: ${w.word}`,
-            sentence: w.example,
-            ipa: w.ipa_phonetics || '',
-            translation: w.example_translation || w.meaning,
-            focusTip: `Fokus ucapkan kata "${w.word}" ${w.ipa_phonetics ? `(${w.ipa_phonetics})` : ''} secara jelas dalam konteks kalimat.`,
-            lang: profile.target_lang,
-          }));
+          .filter((w) => w.word && w.word.trim().length > 0)
+          .slice(0, 6)
+          .map((w) => {
+            const hasExample = Boolean(w.example && w.example.trim().length > 8);
+            return {
+              id: `vocab_${w.id}`,
+              label: `Kataku: ${w.word}`,
+              sentence: hasExample ? w.example : w.word,
+              ipa: w.ipa_phonetics || '',
+              translation: hasExample
+                ? w.example_translation || `${w.word} = ${w.meaning}`
+                : w.meaning,
+              focusTip: `Fokus ucapkan "${w.word}"${w.ipa_phonetics ? ` (${w.ipa_phonetics})` : ''} dengan jelas dan santai.`,
+              lang: profile.target_lang,
+            };
+          });
         if (custom.length) {
-          setDrills([...custom, ...DEFAULT_SHADOWING_DRILLS]);
+          setDrills([...custom, ...DEFAULT_SHADOWING_DRILLS.slice(0, 2)]);
         } else {
           setDrills(DEFAULT_SHADOWING_DRILLS);
         }

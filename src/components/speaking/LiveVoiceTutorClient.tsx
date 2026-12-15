@@ -18,7 +18,7 @@ import {
   useGeminiLiveSession,
   type LiveScenarioId,
 } from '@/hooks/useGeminiLiveSession';
-import { formatStudyDuration, todayDateString } from '@/types/database';
+import { formatStudyDuration, todayDateString, type VocabCard } from '@/types/database';
 
 const SCENARIOS: Array<{
   id: LiveScenarioId;
@@ -59,10 +59,15 @@ const SCENARIOS: Array<{
 ];
 
 export function LiveVoiceTutorClient() {
-  const { profile } = useAppContext();
+  const { profile, advancedMode } = useAppContext();
   const { toast } = useToast();
 
-  const [scenario, setScenario] = useState<LiveScenarioId>('daily');
+  const [scenario, setScenario] = useState<LiveScenarioId>(
+    advancedMode ? 'daily' : 'vocab_review'
+  );
+  const [practiceWords, setPracticeWords] = useState<
+    Array<{ word: string; meaning: string }>
+  >([]);
   const [textInput, setTextInput] = useState('');
   const [sendingToCoach, setSendingToCoach] = useState(false);
   const [sentToCoach, setSentToCoach] = useState(false);
@@ -74,15 +79,55 @@ export function LiveVoiceTutorClient() {
   });
 
   useEffect(() => {
+    let active = true;
+    fetch(`/api/vocab?lang=${encodeURIComponent(profile.target_lang)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { words?: VocabCard[] } | null) => {
+        if (!active || !d?.words) return;
+        const sorted = [...d.words]
+          .sort((a, b) => (b.lapses || 0) - (a.lapses || 0))
+          .slice(0, 6)
+          .map((w) => ({ word: w.word, meaning: w.meaning }));
+        setPracticeWords(sorted);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [profile.target_lang]);
+
+  useEffect(() => {
     subtitleEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [live.subtitles]);
 
+  const visibleScenarios = advancedMode
+    ? SCENARIOS
+    : [
+        {
+          id: 'vocab_review' as const,
+          emoji: '🧠',
+          label: 'Pakai Kosakataku',
+          desc: 'Ngobrol 1–2 menit sambil nyelipin kata yang lagi kamu hafalin',
+        },
+        {
+          id: 'daily' as const,
+          emoji: '☕',
+          label: 'Ngobrol Harian Santai',
+          desc: 'Obrolan ringan sehari-hari biar lidah makin luwes',
+        },
+      ];
+
+  const effectiveScenario: LiveScenarioId =
+    !advancedMode && scenario !== 'vocab_review' && scenario !== 'daily'
+      ? 'vocab_review'
+      : scenario;
+
   const activeScenario =
-    SCENARIOS.find((s) => s.id === scenario) || SCENARIOS[0];
+    visibleScenarios.find((s) => s.id === effectiveScenario) || visibleScenarios[0];
 
   const handleStartCall = () => {
     setSentToCoach(false);
-    void live.startCall(scenario, 'Puck');
+    void live.startCall(effectiveScenario, 'Puck');
   };
 
   const handleSendText = (e: React.FormEvent) => {
@@ -136,15 +181,28 @@ export function LiveVoiceTutorClient() {
       <div className="duo-card p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <span className="rounded-full border border-duo-green/45 bg-duo-green/12 px-2.5 py-0.5 text-[11px] font-black text-duo-green">
-              ⚡ Gemini 3.8 Live · Bidirectional Voice WebSocket
-            </span>
-            <h2 className="mt-1.5 text-lg font-black text-duo-text">
-              📞 Live Voice Tutor ({profile.target_lang})
+            {advancedMode && (
+              <span className="rounded-full border border-duo-green/45 bg-duo-green/12 px-2.5 py-0.5 text-[11px] font-black text-duo-green">
+                ⚡ Gemini 3.8 Live · Bidirectional Voice WebSocket
+              </span>
+            )}
+            <h2 className={`${advancedMode ? 'mt-1.5' : ''} text-lg font-black text-duo-text`}>
+              {advancedMode
+                ? `📞 Live Voice Tutor (${profile.target_lang})`
+                : '📞 Ngobrol Suara Santai (1–2 Menit)'}
             </h2>
             <p className="text-xs text-duo-muted">
-              Teleponan 2 arah real-time pakai Ephemeral Token. Pilih{' '}
-              <b>Push-to-Talk</b> di tempat bising agar lebih hemat token!
+              {advancedMode ? (
+                <>
+                  Teleponan 2 arah real-time pakai Ephemeral Token. Pilih{' '}
+                  <b>Push-to-Talk</b> di tempat bising agar lebih hemat token!
+                </>
+              ) : (
+                <>
+                  Ngobrol 2 arah kayak teleponan biasa. Kalau lagi di tempat rame, pilih{' '}
+                  <b>Push-to-Talk</b>.
+                </>
+              )}
             </p>
           </div>
 
@@ -158,7 +216,7 @@ export function LiveVoiceTutorClient() {
                   : 'text-duo-muted hover:text-duo-text'
               }`}
             >
-              Auto VAD
+              {advancedMode ? 'Auto VAD' : 'Otomatis'}
             </button>
             <button
               type="button"
@@ -175,15 +233,19 @@ export function LiveVoiceTutorClient() {
         </div>
 
         {/* Roleplay Scenarios */}
-        <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {SCENARIOS.map((sc) => (
+        <div
+          className={`mt-4 grid grid-cols-1 gap-2 ${
+            advancedMode ? 'sm:grid-cols-2 lg:grid-cols-3' : 'sm:grid-cols-2'
+          }`}
+        >
+          {visibleScenarios.map((sc) => (
             <button
               key={sc.id}
               type="button"
               disabled={live.status !== 'idle'}
               onClick={() => setScenario(sc.id)}
               className={`rounded-xl border-2 p-3 text-left transition ${
-                scenario === sc.id
+                effectiveScenario === sc.id
                   ? 'border-duo-blue bg-duo-blue/15'
                   : 'border-duo-line bg-duo-card-sub hover:border-duo-blue/50'
               } ${live.status !== 'idle' ? 'opacity-60' : ''}`}
@@ -195,6 +257,26 @@ export function LiveVoiceTutorClient() {
             </button>
           ))}
         </div>
+
+        {/* Target Vocab Cheat-Sheet when practicing saved words */}
+        {effectiveScenario === 'vocab_review' && practiceWords.length > 0 && (
+          <div className="mt-4 rounded-xl border border-duo-green/35 bg-duo-green/[0.06] p-3.5">
+            <div className="text-[11px] font-black text-duo-green uppercase">
+              🎯 Coba selipkan kata-kata ini pas ngobrol:
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {practiceWords.map((w) => (
+                <span
+                  key={w.word}
+                  className="inline-flex items-center gap-1 rounded-lg border border-duo-line bg-duo-bg px-2.5 py-1 text-xs"
+                >
+                  <b className="text-duo-text">{w.word}</b>
+                  <span className="text-duo-muted">· {w.meaning}</span>
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Live Call Stage */}
         <div className="duo-card-sub mt-5 flex flex-col items-center p-6 text-center">
@@ -215,9 +297,9 @@ export function LiveVoiceTutorClient() {
           </div>
 
           <div className="mt-3 text-sm font-black text-duo-text">
-            {live.status === 'idle' && 'Siap Teleponan dengan AI Tutor'}
+            {live.status === 'idle' && 'Siap Ngobrol Santai dengan AI'}
             {live.status === 'connecting' &&
-              'Menyambungkan Ephemeral Token & Mikrofon...'}
+              'Menyambungkan suara & mikrofon...'}
             {live.status === 'connected' &&
               (live.aiSpeaking
                 ? 'AI Tutor sedang berbicara... (kamu bisa memotong kapan saja)'

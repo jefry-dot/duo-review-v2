@@ -297,6 +297,79 @@ export interface ReadingPassageRow {
   updated_at: string;
 }
 
+export type DuolingoSourceType = 'images' | 'pdf' | 'mixed';
+
+export interface DuolingoPattern {
+  pattern: string;
+  exampleFromSs: string;
+  indoNote: string;
+}
+
+export interface DuolingoMistake {
+  wrongText: string;
+  correctText: string;
+  reason: string;
+  grammarTag: string;
+  priorityWord: string;
+}
+
+export interface DuolingoExtractedWord {
+  word: string;
+  meaning: string;
+  ipa: string;
+  example: string;
+  exampleTranslation: string;
+  grammarTag: string;
+  notes: string;
+  fromMistake: boolean;
+  autoSelected: boolean;
+  // Diisi oleh server saat cek anti-duplikat:
+  alreadyExists?: boolean;
+  existingCardId?: string;
+  existingStatus?: 'new' | 'learning' | 'mastered';
+}
+
+export interface DuolingoScanResult {
+  isEmptyMaterial?: boolean;
+  emptyReason?: string;
+  summaryTitle: string;
+  activitySummary: string;
+  estimatedLevel: string;
+  topics: string[];
+  patterns: DuolingoPattern[];
+  mistakesDetected: DuolingoMistake[];
+  words: DuolingoExtractedWord[];
+  sourceType: DuolingoSourceType;
+  pageCount: number;
+}
+
+export interface DuolingoSavedWordRef {
+  cardId?: string;
+  word: string;
+  meaning: string;
+  fromMistake?: boolean;
+  // Diisi dinamis oleh GET /api/duolingo/logs?id=...:
+  currentStatus?: 'new' | 'learning' | 'mastered';
+}
+
+export interface DuolingoLog {
+  id: string;
+  user_id: string;
+  target_lang: string;
+  log_date: string;
+  source_type: DuolingoSourceType;
+  page_count: number;
+  summary_title: string;
+  activity_summary: string;
+  estimated_level: string;
+  topics_json: string[];
+  patterns_json: DuolingoPattern[];
+  mistakes_json: DuolingoMistake[];
+  words_saved_count: number;
+  saved_words_json: DuolingoSavedWordRef[];
+  created_at: string;
+}
+
 export function todayDateString(): string {
   const d = new Date();
   const y = d.getFullYear();

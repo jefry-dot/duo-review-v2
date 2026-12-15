@@ -18,7 +18,8 @@ import {
 export default function SettingsPage() {
   const router = useRouter();
   const { toast } = useToast();
-  const { profile, updateProfileState } = useAppContext();
+  const { profile, advancedMode, setAdvancedMode, updateProfileState } =
+    useAppContext();
 
   const [targetLang, setTargetLang] = useState(profile.target_lang);
   const [nativeLang, setNativeLang] = useState(profile.native_lang);
@@ -85,12 +86,76 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-4 animate-fade-in">
+      {/* Mode Tampilan Switcher (Ringan vs Lengkap) */}
       <div className="duo-card p-5 sm:p-6">
-        <h1 className="text-xl font-black text-duo-text">⚙️ Setelan Akun &amp; Belajar</h1>
+        <h2 className="text-base font-black text-duo-text">
+          🎛️ Mode Tampilan Aplikasi
+        </h2>
+        <p className="mt-1 text-xs text-duo-muted">
+          Pilih tampilan ringan agar fokus hafal kosakata &amp; ngobrol santai, atau buka semua fitur kapan saja.
+        </p>
+
+        <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={() => {
+              setAdvancedMode(false);
+              toast('Mode Ringan aktif ✨');
+            }}
+            className={`rounded-2xl border-2 p-3.5 text-left transition ${
+              !advancedMode
+                ? 'border-duo-green bg-duo-green/12 text-duo-text'
+                : 'border-duo-line bg-duo-bg text-duo-muted hover:border-duo-green/50'
+            }`}
+          >
+            <div className="flex items-center justify-between text-sm font-black">
+              <span>✨ Mode Ringan</span>
+              {!advancedMode && (
+                <span className="rounded-md bg-duo-green/20 px-2 py-0.5 text-[10px] text-duo-green">
+                  AKTIF
+                </span>
+              )}
+            </div>
+            <p className="mt-1 text-xs leading-snug text-duo-muted">
+              Cuma 4 menu bersih: Ulang Kosakata, Daftar Kata, Ngobrol Santai, &amp; Setelan.
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setAdvancedMode(true);
+              toast('Mode Lengkap aktif (TOEFL, Reader, Coach AI & Statistik tampil) 🧰');
+            }}
+            className={`rounded-2xl border-2 p-3.5 text-left transition ${
+              advancedMode
+                ? 'border-duo-blue bg-duo-blue/15 text-duo-text'
+                : 'border-duo-line bg-duo-bg text-duo-muted hover:border-duo-blue/50'
+            }`}
+          >
+            <div className="flex items-center justify-between text-sm font-black">
+              <span>🧰 Mode Lengkap</span>
+              {advancedMode && (
+                <span className="rounded-md bg-duo-blue/20 px-2 py-0.5 text-[10px] text-duo-blue">
+                  AKTIF
+                </span>
+              )}
+            </div>
+            <p className="mt-1 text-xs leading-snug text-duo-muted">
+              Tampilkan semua fitur lanjutan: Today Hub, Ruang Belajar, TOEFL Center, Reader, Coach AI, &amp; Statistik.
+            </p>
+          </button>
+        </div>
+      </div>
+
+      <div className="duo-card p-5 sm:p-6">
+        <h1 className="text-xl font-black text-duo-text">⚙️ Setelan Akun</h1>
         <p className="mt-1 text-sm text-duo-muted">
-          {ENABLE_MULTILANG
-            ? 'Kosakata, bank soal, dan riwayat chat Coach AI otomatis terpisah rapi per bahasa target.'
-            : 'Sesuaikan level CEFR, track TOEFL, dan target belajar harian Bahasa Inggrismu.'}
+          {!advancedMode
+            ? 'Atur level Bahasa Inggrismu supaya soal dan obrolan AI terasa pas.'
+            : ENABLE_MULTILANG
+              ? 'Kosakata, bank soal, dan riwayat chat Coach AI otomatis terpisah rapi per bahasa target.'
+              : 'Sesuaikan level CEFR, track TOEFL, dan target belajar harian Bahasa Inggrismu.'}
         </p>
 
         <div className="duo-card-sub mt-4 space-y-1.5 p-4 text-sm">
@@ -172,7 +237,7 @@ export default function SettingsPage() {
 
             <div>
               <label className="mb-1.5 block text-xs font-extrabold tracking-wider text-duo-muted uppercase">
-                Level CEFR Saat Ini
+                {advancedMode ? 'Level CEFR Saat Ini' : 'Level Bahasa Inggris'}
               </label>
               <select
                 value={cefrLevel}
@@ -187,89 +252,93 @@ export default function SettingsPage() {
               </select>
             </div>
 
-            <div>
-              <label className="mb-1.5 block text-xs font-extrabold tracking-wider text-duo-muted uppercase">
-                Target Track TOEFL
-              </label>
-              <select
-                value={toeflTrack}
-                onChange={(e) => setToeflTrack(e.target.value as ToeflTrack)}
-                className="duo-input"
-              >
-                {TOEFL_TRACKS.map((t) => (
-                  <option key={t} value={t}>
-                    TOEFL {t}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {advancedMode && (
+              <div>
+                <label className="mb-1.5 block text-xs font-extrabold tracking-wider text-duo-muted uppercase">
+                  Target Track TOEFL
+                </label>
+                <select
+                  value={toeflTrack}
+                  onChange={(e) => setToeflTrack(e.target.value as ToeflTrack)}
+                  className="duo-input"
+                >
+                  {TOEFL_TRACKS.map((t) => (
+                    <option key={t} value={t}>
+                      TOEFL {t}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className="mb-1.5 block text-xs font-extrabold tracking-wider text-duo-muted uppercase">
-                Fokus Jalur Bahasa Inggris
-              </label>
-              <select
-                value={learningTrack}
-                onChange={(e) =>
-                  setLearningTrack(e.target.value as LearningTrack)
-                }
-                className="duo-input"
-              >
-                {LEARNING_TRACKS.map((trk) => (
-                  <option key={trk} value={trk}>
-                    {trk === 'general'
-                      ? 'Practical & Workplace English'
-                      : trk === 'toefl'
-                        ? 'TOEFL Mastery (ITP / iBT)'
-                        : 'Keduanya (General + TOEFL)'}
-                  </option>
-                ))}
-              </select>
-            </div>
+          {advancedMode && (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1.5 block text-xs font-extrabold tracking-wider text-duo-muted uppercase">
+                  Fokus Jalur Bahasa Inggris
+                </label>
+                <select
+                  value={learningTrack}
+                  onChange={(e) =>
+                    setLearningTrack(e.target.value as LearningTrack)
+                  }
+                  className="duo-input"
+                >
+                  {LEARNING_TRACKS.map((trk) => (
+                    <option key={trk} value={trk}>
+                      {trk === 'general'
+                        ? 'Practical & Workplace English'
+                        : trk === 'toefl'
+                          ? 'TOEFL Mastery (ITP / iBT)'
+                          : 'Keduanya (General + TOEFL)'}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-            <div>
-              <label className="mb-1.5 block text-xs font-extrabold tracking-wider text-duo-muted uppercase">
-                Target Belajar Harian (Menit)
-              </label>
-              <input
-                type="number"
-                min={5}
-                max={240}
-                value={dailyGoal}
-                onChange={(e) => setDailyGoal(Number(e.target.value))}
-                className="duo-input"
-              />
-            </div>
+              <div>
+                <label className="mb-1.5 block text-xs font-extrabold tracking-wider text-duo-muted uppercase">
+                  Target Belajar Harian (Menit)
+                </label>
+                <input
+                  type="number"
+                  min={5}
+                  max={240}
+                  value={dailyGoal}
+                  onChange={(e) => setDailyGoal(Number(e.target.value))}
+                  className="duo-input"
+                />
+              </div>
 
-            <div>
-              <label className="mb-1.5 block text-xs font-extrabold tracking-wider text-duo-muted uppercase">
-                Target Skor TOEFL (Opsional)
-              </label>
-              <input
-                type="number"
-                min={10}
-                max={677}
-                placeholder={toeflTrack === 'IBT' ? 'mis. 95 / 120' : 'mis. 550 / 677'}
-                value={targetScore}
-                onChange={(e) => setTargetScore(e.target.value)}
-                className="duo-input"
-              />
-            </div>
+              <div>
+                <label className="mb-1.5 block text-xs font-extrabold tracking-wider text-duo-muted uppercase">
+                  Target Skor TOEFL (Opsional)
+                </label>
+                <input
+                  type="number"
+                  min={10}
+                  max={677}
+                  placeholder={toeflTrack === 'IBT' ? 'mis. 95 / 120' : 'mis. 550 / 677'}
+                  value={targetScore}
+                  onChange={(e) => setTargetScore(e.target.value)}
+                  className="duo-input"
+                />
+              </div>
 
-            <div>
-              <label className="mb-1.5 block text-xs font-extrabold tracking-wider text-duo-muted uppercase">
-                Target Tanggal Ujian / Deadline
-              </label>
-              <input
-                type="date"
-                value={targetDate}
-                onChange={(e) => setTargetDate(e.target.value)}
-                className="duo-input"
-              />
+              <div>
+                <label className="mb-1.5 block text-xs font-extrabold tracking-wider text-duo-muted uppercase">
+                  Target Tanggal Ujian / Deadline
+                </label>
+                <input
+                  type="date"
+                  value={targetDate}
+                  onChange={(e) => setTargetDate(e.target.value)}
+                  className="duo-input"
+                />
+              </div>
             </div>
-          </div>
+          )}
 
           <button
             type="submit"
