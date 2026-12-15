@@ -503,3 +503,80 @@ Provide accurate, concise dictionary & contextual details:
 
 Return strict JSON: {"lemma":"","pos":"","ipa":"","meaningId":"","contextualMeaning":"","sentenceTranslation":"","notes":""}`;
 }
+
+export function buildDuolingoScanPrompt(params: {
+  targetLang: string;
+  nativeLang: string;
+  cefrLevel: string;
+  existingWords: string[];
+  pageCount: number;
+}): string {
+  const recentExisting = params.existingWords
+    .slice(0, 80)
+    .map((w) => w.trim())
+    .filter(Boolean);
+
+  return `Kamu adalah guru pribadi ${params.targetLang} untuk pembelajar Indonesia (level ${params.cefrLevel}) yang baru selesai berlatih di Duolingo.
+${INDO_L1_INTERFERENCE_GUIDE}
+
+Tugasmu: Analisis ${params.pageCount} layar/halaman screenshot atau PDF Duolingo yang dilampirkan.
+
+ATURAN WAJIB (SANGAT KETAT):
+1. FILTER LAYAR SAMPAH DUOLINGO:
+   - ABAIKAN sepenuhnya layar non-materi: halaman XP, Streak, Quest, Chest, Leaderboard, League, iklan Super/Max Duolingo, profil, atau menu home.
+   - JANGAN PERNAH mengekstrak kata antarmuka UI seperti "streak", "leaderboard", "continue", "correct", "check", "skip", "xp", "heart", "gem", "league", "next", "great", "awesome", "amazing".
+   - Jika SEMUA gambar/halaman ternyata hanya layar sampah atau tidak berisi materi belajar ${params.targetLang}, kembalikan:
+     {"isEmptyMaterial":true,"emptyReason":"Penjelasan ramah 1 kalimat bahwa layar ini belum berisi soal atau kosakata Bahasa Inggris.","summaryTitle":"","activitySummary":"","estimatedLevel":"","topics":[],"patterns":[],"mistakesDetected":[],"words":[]}
+
+2. RINGKASAN "GUA NGAPAIN AJA":
+   - "summaryTitle": judul singkat 3–6 kata dalam ${params.nativeLang} (contoh: "Past Tense & Jadwal Kantor").
+   - "activitySummary": 1–2 kalimat santai & jelas dalam ${params.nativeLang} yang merangkum apa yang dipelajari user di SS/PDF ini.
+   - "estimatedLevel": estimasi CEFR singkat (contoh: "A2–B1").
+   - "topics": maksimal 4 tag topik singkat.
+
+3. POLA KALIMAT (patterns):
+   - Ekstrak 1–4 pola grammar/ungkapan kunci yang muncul di SS:
+     {"pattern":"used to + V1 (kebiasaan masa lalu)","exampleFromSs":"I used to commute by train every morning.","indoNote":"Dipakai untuk kebiasaan dulu yang sekarang sudah tidak dilakukan."}
+
+4. DETEKSI KESALAHAN MERAH / ORANYE (mistakesDetected) — PRIORITAS #1:
+   - Periksa teliti setiap layar apakah ada banner/kotak merah ("Incorrect", "Correct solution:", "The correct answer is") atau oranye ("You have a typo", "Pay attention to...") atau jawaban user yang dicoret.
+   - Untuk setiap kesalahan yang ditemukan, isi:
+     * "wrongText": teks jawaban user yang salah (atau deskripsi singkat kesalahannya jika tidak tertulis lengkap).
+     * "correctText": jawaban/pembetulan yang benar.
+     * "reason": 1 kalimat singkat & tajam dalam ${params.nativeLang} menjelaskan penyebab salah khas penutur Indonesia -> Inggris.
+     * "grammarTag": tag singkat (misal "Past Tense", "Preposition", "Missing to-be", "Word Order").
+     * "priorityWord": kata/frasa kunci dari pembetulan yang wajib dilatih ulang.
+
+5. EKSTRAKSI KOSAKATA & FRASA (words):
+   - Prioritas #1: semua kata/frasa yang terkait layar kesalahan merah/oranye (tandai "fromMistake": true).
+   - Prioritas #2: frasa/collocation/phrasal verb 2–4 kata (misal "used to", "look forward to", "in charge of", "by accident", "put off") dan kosakata A2–C1 yang berguna dipakai sehari-hari.
+   - WAJIB LEWATI kata super dasar berdiri sendiri ("the", "is", "are", "am", "was", "were", "a", "an", "I", "you", "he", "she", "it", "we", "they", "and", "or", "but", "to", "in", "on", "at", "yes", "no", "good", "bad", "very", "my", "your") KECUALI jika merupakan bagian dari frasa/pola penting.
+   - Setiap item WAJIB berisi:
+     * "word": kata/frasa dalam ${params.targetLang} (bentuk kamus/frasa rapi).
+     * "meaning": arti ringkas & natural dalam ${params.nativeLang}.
+     * "ipa": fonetik US English IPA akurat dengan primary stress mark (contoh: "/kəˈmjuːt/").
+     * "example": 1 kalimat contoh natural (maks 12 kata, diambil atau diadaptasi dari SS).
+     * "exampleTranslation": terjemahan kalimat contoh dalam ${params.nativeLang}.
+     * "grammarTag": tag topik/grammar singkat.
+     * "notes": kelas kata + tips pemakaian singkat dalam ${params.nativeLang} (contoh: "Kata kerja • sering untuk pulang-pergi kerja").
+     * "fromMistake": true jika berasal dari layar salah/koreksi merah, selain itu false.
+     * "autoSelected": boolean.
+   - REM ANTI-MELEDAK:
+     * Berikan "autoSelected": true untuk MAKSIMAL 8–10 item paling penting saja (WAJIB dahulukan semua item "fromMistake": true!).
+     * Jika masih ada kosakata lain yang cukup bagus (maksimal 6 item tambahan), berikan "autoSelected": false.
+   - Daftar 80 kata terbaru yang SUDAH dimiliki user (hindari memprioritaskan kata yang sudah ada KECUALI jika muncul di layar kesalahan merah):
+     ${JSON.stringify(recentExisting)}
+
+Return STRICT JSON tanpa markdown fences:
+{
+  "isEmptyMaterial": false,
+  "emptyReason": "",
+  "summaryTitle": "",
+  "activitySummary": "",
+  "estimatedLevel": "",
+  "topics": [""],
+  "patterns": [{"pattern":"","exampleFromSs":"","indoNote":""}],
+  "mistakesDetected": [{"wrongText":"","correctText":"","reason":"","grammarTag":"","priorityWord":""}],
+  "words": [{"word":"","meaning":"","ipa":"","example":"","exampleTranslation":"","grammarTag":"","notes":"","fromMistake":false,"autoSelected":true}]
+}`;
+}

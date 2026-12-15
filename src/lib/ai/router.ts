@@ -259,6 +259,140 @@ export async function generateMultimodalAudioJson<T>(
   throw new Error('Gagal menganalisis rekaman suara. Coba rekam ulang sebentar lagi.');
 }
 
+export interface MultimodalInputFile {
+  dataBase64: string;
+  mimeType: string;
+}
+
+const ALLOWED_IMAGE_MIMES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+]);
+
+function stripDataUrlPrefix(raw: string): string {
+  const trimmed = String(raw || '').trim();
+  const idx = trimmed.indexOf(';base64,');
+  if (trimmed.startsWith('data:') && idx !== -1) {
+    return trimmed.slice(idx + 8).trim();
+  }
+  return trimmed;
+}
+
+function normalizeMultimodalMime(rawMime: string): string {
+  const base = String(rawMime || '')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+  if (base === 'image/jpg') return 'image/jpeg';
+  return base;
+}
+
+export async function generateMultimodalFilesJson<T>(
+  prompt: string,
+  files: MultimodalInputFile[],
+  options?: { systemInstruction?: string }
+): Promise<T> {
+  if (!Array.isArray(files) || files.length === 0) {
+    throw new Error('Tidak ada file gambar atau PDF yang dikirim untuk dianalisis.');
+  }
+
+  const geminiKeys = getGeminiApiKeys();
+  if (!geminiKeys.length) {
+    throw new Error(
+      'GEMINI_API_KEYS belum diatur. Analisis screenshot/PDF membutuhkan Gemini 3.8 Flash.'
+    );
+  }
+
+  const fileBlocks: Array<
+    | { type: 'document'; data: string; mime_type: 'application/pdf' }
+    | {
+        type: 'image';
+        data: string;
+        mime_type:
+          | 'image/png'
+          | 'image/jpeg'
+          | 'image/webp'
+          | 'image/heic'
+          | 'image/heif';
+      }
+  > = [];
+
+  for (const file of files) {
+    const cleanData = stripDataUrlPrefix(file.dataBase64);
+    if (!cleanData) continue;
+    const mime = normalizeMultimodalMime(file.mimeType);
+
+    if (mime === 'application/pdf') {
+      fileBlocks.push({
+        type: 'document',
+        data: cleanData,
+        mime_type: 'application/pdf',
+      });
+    } else if (ALLOWED_IMAGE_MIMES.has(mime)) {
+      fileBlocks.push({
+        type: 'image',
+        data: cleanData,
+        mime_type: mime as
+          | 'image/png'
+          | 'image/jpeg'
+          | 'image/webp'
+          | 'image/heic'
+          | 'image/heif',
+      });
+    } else {
+      throw new Error(`Format file tidak didukung: ${mime || 'tidak diketahui'}`);
+    }
+  }
+
+  if (!fileBlocks.length) {
+    throw new Error('Data file kosong atau tidak valid.');
+  }
+
+  const errors: string[] = [];
+
+  for (let k = 0; k < geminiKeys.length; k++) {
+    const client = new GoogleGenAI({ apiKey: geminiKeys[k] });
+
+    for (const model of GEMINI_TEXT_MODELS) {
+      try {
+        const interaction = await client.interactions.create({
+          model,
+          input: [{ type: 'text', text: prompt }, ...fileBlocks],
+          ...(options?.systemInstruction
+            ? { system_instruction: options.systemInstruction }
+            : {}),
+          store: false,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+          },
+        });
+
+        const rawText = interaction.output_text || '';
+        if (!rawText) {
+          errors.push(`Key#${k + 1} [${model}]: empty response`);
+          continue;
+        }
+        return JSON.parse(cleanJsonText(rawText)) as T;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        errors.push(`Key#${k + 1} [${model}]: ${msg.slice(0, 140)}`);
+        if (msg.includes('API_KEY_INVALID') || msg.includes('401')) {
+          break;
+        }
+      }
+    }
+  }
+
+  console.error('[AI Multimodal Files] Failed:', errors.join(' | '));
+  throw new Error(
+    'Layanan AI sedang sibuk saat membaca screenshot/PDF. Silakan coba beberapa saat lagi ya.'
+  );
+}
+
 export async function transcribeAudioVerbatim(
   audioBase64: string,
   mimeType: string,
