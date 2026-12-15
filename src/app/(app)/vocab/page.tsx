@@ -271,8 +271,8 @@ export default function VocabPage() {
       <div className="duo-card p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-xl font-black text-duo-text">
-              📚 {advancedMode ? `Kosakata ${profile.target_lang}` : 'Kosakata Saya'}
+            <h1 className="text-lg font-bold tracking-tight text-duo-text">
+              {advancedMode ? `Kosakata ${profile.target_lang}` : 'Kosakata Saya'}
             </h1>
             <p className="mt-0.5 text-xs text-duo-muted">
               {advancedMode

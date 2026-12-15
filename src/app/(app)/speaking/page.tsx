@@ -53,14 +53,14 @@ export default function SpeakingStudioPage() {
   return (
     <div className="space-y-4 animate-fade-in">
       <div className="duo-card p-5">
-        <h1 className="text-xl font-black text-duo-text">
+        <h1 className="text-lg font-bold tracking-tight text-duo-text">
           {advancedMode
-            ? '🎙️ Speaking Studio & Live Voice AI'
-            : '🎙️ Latih Ucap & Ngobrol Santai'}
+            ? 'Speaking Studio & Live Voice AI'
+            : 'Latih Ucap & Ngobrol Santai'}
         </h1>
         <p className="mt-1 text-xs text-duo-muted">
           {advancedMode
-            ? 'Dari belajar pelafalan IPA & Shadowing, simulasi TOEFL iBT Speaking 15s→45s, hingga teleponan 2 arah real-time dengan Gemini 3.8 Live!'
+            ? 'Dari belajar pelafalan IPA & Shadowing, simulasi TOEFL iBT Speaking 15s→45s, hingga teleponan 2 arah real-time dengan Gemini 3.8 Live.'
             : 'Latihan suara singkat 1–2 menit supaya kosakata yang kamu hafal nggak cuma diingat, tapi juga berani diucapin.'}
         </p>
 
@@ -74,14 +74,14 @@ export default function SpeakingStudioPage() {
               key={item.key}
               type="button"
               onClick={() => setTab(item.key)}
-              className={`rounded-2xl border-2 p-3 text-left transition ${
+              className={`rounded-xl border p-3 text-left transition ${
                 activeTab === item.key
-                  ? 'border-duo-blue bg-duo-blue/15 text-duo-text'
-                  : 'border-duo-line bg-duo-card-sub text-duo-muted hover:border-duo-blue/50 hover:text-duo-text'
+                  ? 'border-duo-green/45 bg-duo-green/10 text-duo-text'
+                  : 'border-duo-line bg-duo-card-sub text-duo-muted hover:border-duo-line/80 hover:text-duo-text'
               }`}
             >
-              <div className="text-sm font-black">
-                {item.emoji} {item.title}
+              <div className="text-sm font-semibold">
+                {item.title}
               </div>
               <div className="mt-0.5 text-[11px] opacity-80">{item.sub}</div>
             </button>

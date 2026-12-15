@@ -830,12 +830,14 @@ export default function ReviewPage() {
         {!loadingSummary && totalWords === 0 ? (
           <div className="duo-card p-6 sm:p-8">
             <div className="text-center">
-              <div className="text-5xl">🦉</div>
-              <h1 className="mt-3 text-2xl font-black text-duo-text">
+              <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-duo-line bg-duo-card-sub text-duo-green">
+                <Camera className="h-5 w-5" />
+              </div>
+              <h1 className="mt-4 text-xl font-bold tracking-tight text-duo-text">
                 Baru selesai main Duolingo?
               </h1>
-              <p className="mx-auto mt-1.5 max-w-md text-sm text-duo-muted">
-                Kirim screenshot atau PDF hasil main Duolingo-mu — AI otomatis merangkum materi, menangkap kesalahan, dan menyiapkan latihan singkat.
+              <p className="mx-auto mt-1.5 max-w-md text-sm leading-relaxed text-duo-muted">
+                Kirim screenshot atau PDF hasil main Duolingo-mu — materi otomatis dirangkum, kesalahan ditangkap, dan siap dilatih singkat.
               </p>
             </div>
 
@@ -850,7 +852,7 @@ export default function ReviewPage() {
               <button
                 type="button"
                 onClick={() => openScanModal('manual')}
-                className="text-xs font-extrabold text-duo-blue hover:underline"
+                className="text-xs font-semibold text-duo-blue hover:underline"
               >
                 Atau ketik kata manual →
               </button>
@@ -861,7 +863,7 @@ export default function ReviewPage() {
                 type="button"
                 disabled={seedingStarter}
                 onClick={() => void handleSeedQuickStarter()}
-                className="text-xs font-extrabold text-duo-blue hover:underline disabled:opacity-50"
+                className="text-xs font-semibold text-duo-muted hover:text-duo-text disabled:opacity-50"
               >
                 {seedingStarter
                   ? 'Memasang 15 kata harian...'
@@ -872,23 +874,23 @@ export default function ReviewPage() {
         ) : (
           <>
             <div className="duo-card p-6 text-center sm:p-8">
-              <div className="text-xs font-extrabold tracking-widest text-duo-muted uppercase">
-                {dueToday > 0 ? 'SIAP DIULANG HARI INI' : 'ANTREAN HARI INI BERES'}
+              <div className="text-[11px] font-semibold tracking-wider text-duo-muted uppercase">
+                {dueToday > 0 ? 'Siap diulang hari ini' : 'Antrean hari ini beres'}
               </div>
 
-              <div className="my-2 text-6xl font-black text-duo-green tabular-nums">
-                {loadingSummary ? '–' : dueToday === 0 ? '🎉' : dueToday}
+              <div className="my-2.5 text-5xl font-bold tracking-tight text-duo-text tabular-nums sm:text-6xl">
+                {loadingSummary ? '–' : dueToday === 0 ? '0' : dueToday}
               </div>
 
               <p className="mx-auto max-w-sm text-sm text-duo-muted">
                 {loadingSummary
                   ? 'Menyiapkan kartumu...'
                   : dueToday === 0
-                    ? `Keren! Semua ${totalWords} katamu aman hari ini. Mau ulang santai atau setor SS Duolingo baru?`
+                    ? `Semua ${totalWords} katamu aman hari ini. Mau ulang santai atau setor SS baru?`
                     : `${totalWords} total kata · ${summary?.mature ?? 0} sudah hafal kuat`}
               </p>
 
-              <div className="mx-auto mt-6 flex max-w-md flex-col gap-3">
+              <div className="mx-auto mt-6 flex max-w-md flex-col gap-2.5">
                 {dueToday > 0 ? (
                   <button
                     type="button"
@@ -931,9 +933,9 @@ export default function ReviewPage() {
                     type="button"
                     disabled={loadingSummary}
                     onClick={() => void startSession('practice')}
-                    className="mt-1 text-xs font-bold text-duo-muted hover:text-duo-text"
+                    className="mt-1 text-xs font-medium text-duo-muted transition hover:text-duo-text"
                   >
-                    ⚡ Ulang acak kapan saja ({totalWords} kata)
+                    Ulang acak kapan saja ({totalWords} kata)
                   </button>
                 )}
               </div>

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { resolveActiveTargetLang } from '@/lib/feature-flags';
 import {
+  cleanJsonText,
   generateMultimodalFilesJson,
   type MultimodalInputFile,
 } from '@/lib/ai/router';
@@ -36,6 +37,8 @@ interface AnalyzeBody {
     dataBase64?: string;
     mimeType?: string;
   }>;
+  precomputedJson?: string;
+  precomputedResult?: Partial<DuolingoScanResult>;
   sourceType?: DuolingoSourceType;
   pageCount?: number;
 }
@@ -105,62 +108,117 @@ export async function POST(request: Request) {
     );
   }
 
-  const rawFiles = Array.isArray(body.files) ? body.files : [];
-  if (rawFiles.length === 0) {
-    return NextResponse.json(
-      { error: 'Pilih minimal 1 gambar screenshot atau 1 file PDF Duolingo.' },
-      { status: 400 }
-    );
-  }
-
-  if (rawFiles.length > MAX_FILES_PER_REQUEST) {
-    return NextResponse.json(
-      { error: `Maksimal ${MAX_FILES_PER_REQUEST} file dalam satu kiriman.` },
-      { status: 400 }
-    );
-  }
+  const hasPrecomputed =
+    typeof body.precomputedJson === 'string' ||
+    (body.precomputedResult && typeof body.precomputedResult === 'object');
 
   const preparedFiles: MultimodalInputFile[] = [];
-  let totalBase64Chars = 0;
+  let precomputedParsed: Partial<DuolingoScanResult> | null = null;
 
-  for (const item of rawFiles) {
-    const mime = normalizeMime(String(item?.mimeType || ''));
-    if (!ALLOWED_MIME_TYPES.has(mime)) {
+  if (hasPrecomputed) {
+    if (typeof body.precomputedJson === 'string') {
+      const cleaned = cleanJsonText(body.precomputedJson);
+      if (!cleaned) {
+        return NextResponse.json(
+          { error: 'Teks JSON masih kosong.' },
+          { status: 400 }
+        );
+      }
+      try {
+        const parsed = JSON.parse(cleaned) as Partial<DuolingoScanResult>;
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          return NextResponse.json(
+            { error: 'Format JSON harus berupa objek {...}, bukan daftar atau teks biasa.' },
+            { status: 400 }
+          );
+        }
+        precomputedParsed = parsed;
+      } catch {
+        return NextResponse.json(
+          {
+            error:
+              'Format JSON kurang valid (cek kurung kurawal atau tanda kutip yang terpotong saat copy-paste).',
+          },
+          { status: 400 }
+        );
+      }
+    } else if (
+      body.precomputedResult &&
+      typeof body.precomputedResult === 'object' &&
+      !Array.isArray(body.precomputedResult)
+    ) {
+      precomputedParsed = body.precomputedResult;
+    } else {
+      return NextResponse.json(
+        { error: 'Format JSON tidak valid.' },
+        { status: 400 }
+      );
+    }
+  } else {
+    const rawFiles = Array.isArray(body.files) ? body.files : [];
+    if (rawFiles.length === 0) {
+      return NextResponse.json(
+        { error: 'Pilih minimal 1 gambar screenshot atau 1 file PDF Duolingo.' },
+        { status: 400 }
+      );
+    }
+
+    if (rawFiles.length > MAX_FILES_PER_REQUEST) {
+      return NextResponse.json(
+        { error: `Maksimal ${MAX_FILES_PER_REQUEST} file dalam satu kiriman.` },
+        { status: 400 }
+      );
+    }
+
+    let totalBase64Chars = 0;
+
+    for (const item of rawFiles) {
+      const mime = normalizeMime(String(item?.mimeType || ''));
+      if (!ALLOWED_MIME_TYPES.has(mime)) {
+        return NextResponse.json(
+          {
+            error: `Format file tidak didukung (${mime || 'kosong'}). Gunakan gambar JPG/PNG/WebP/HEIC atau PDF.`,
+          },
+          { status: 400 }
+        );
+      }
+
+      const cleanBase64 = stripBase64Prefix(String(item?.dataBase64 || ''));
+      if (!cleanBase64) {
+        return NextResponse.json(
+          { error: 'Ada file yang kosong atau gagal dibaca.' },
+          { status: 400 }
+        );
+      }
+
+      totalBase64Chars += cleanBase64.length;
+      preparedFiles.push({ dataBase64: cleanBase64, mimeType: mime });
+    }
+
+    if (totalBase64Chars > MAX_TOTAL_BASE64_CHARS) {
       return NextResponse.json(
         {
-          error: `Format file tidak didukung (${mime || 'kosong'}). Gunakan gambar JPG/PNG/WebP/HEIC atau PDF.`,
+          error:
+            'Ukuran file terlalu besar dalam 1 kiriman. Coba kirim lebih sedikit gambar atau biarkan PDF dibagi otomatis.',
         },
-        { status: 400 }
+        { status: 413 }
       );
     }
-
-    const cleanBase64 = stripBase64Prefix(String(item?.dataBase64 || ''));
-    if (!cleanBase64) {
-      return NextResponse.json(
-        { error: 'Ada file yang kosong atau gagal dibaca.' },
-        { status: 400 }
-      );
-    }
-
-    totalBase64Chars += cleanBase64.length;
-    preparedFiles.push({ dataBase64: cleanBase64, mimeType: mime });
-  }
-
-  if (totalBase64Chars > MAX_TOTAL_BASE64_CHARS) {
-    return NextResponse.json(
-      {
-        error:
-          'Ukuran file terlalu besar dalam 1 kiriman. Coba kirim lebih sedikit gambar atau biarkan PDF dibagi otomatis.',
-      },
-      { status: 413 }
-    );
   }
 
   const activeLang = resolveActiveTargetLang(profile.target_lang);
-  const sourceType = inferSourceType(body.sourceType, preparedFiles);
+  const sourceType = inferSourceType(
+    body.sourceType || precomputedParsed?.sourceType,
+    preparedFiles
+  );
   const pageCount = Math.max(
+    1,
     preparedFiles.length,
-    Math.floor(Number(body.pageCount) || preparedFiles.length)
+    Math.floor(
+      Number(body.pageCount ?? precomputedParsed?.pageCount) ||
+        preparedFiles.length ||
+        1
+    )
   );
 
   // Query newest-first so existingWords.slice(0, 80) in prompt truly uses the 80 most recent words
@@ -184,30 +242,34 @@ export async function POST(request: Request) {
     }
   }
 
-  const prompt = buildDuolingoScanPrompt({
-    targetLang: activeLang,
-    nativeLang: profile.native_lang || 'Indonesian',
-    cefrLevel: profile.cefr_level || 'B1',
-    existingWords: existingCards.map((c) => c.word),
-    pageCount,
-  });
-
   let rawResult: Partial<DuolingoScanResult>;
-  try {
-    const parsed = await generateMultimodalFilesJson<Partial<DuolingoScanResult>>(
-      prompt,
-      preparedFiles
-    );
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      throw new Error('Respons AI tidak berbentuk objek JSON.');
+  if (precomputedParsed) {
+    rawResult = precomputedParsed;
+  } else {
+    const prompt = buildDuolingoScanPrompt({
+      targetLang: activeLang,
+      nativeLang: profile.native_lang || 'Indonesian',
+      cefrLevel: profile.cefr_level || 'B1',
+      existingWords: existingCards.map((c) => c.word),
+      pageCount,
+    });
+
+    try {
+      const parsed = await generateMultimodalFilesJson<Partial<DuolingoScanResult>>(
+        prompt,
+        preparedFiles
+      );
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('Respons AI tidak berbentuk objek JSON.');
+      }
+      rawResult = parsed;
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Gagal menganalisis screenshot/PDF saat ini.';
+      return NextResponse.json({ error: msg }, { status: 503 });
     }
-    rawResult = parsed;
-  } catch (err) {
-    const msg =
-      err instanceof Error
-        ? err.message
-        : 'Gagal menganalisis screenshot/PDF saat ini.';
-    return NextResponse.json({ error: msg }, { status: 503 });
   }
 
   const topics = Array.isArray(rawResult.topics)

@@ -8,6 +8,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  ClipboardPaste,
   FileText,
   Image as ImageIcon,
   Sparkles,
@@ -32,7 +33,7 @@ import {
   type DuolingoSourceType,
 } from '@/types/database';
 
-type ModalPhase = 'select' | 'analyzing' | 'preview' | 'manual';
+type ModalPhase = 'select' | 'analyzing' | 'preview' | 'manual' | 'json';
 
 interface QueuedImageItem {
   id: string;
@@ -111,9 +112,11 @@ function DuolingoScanModalContent({
   const [showOptionalWords, setShowOptionalWords] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
-  // Manual fallback state
+  // Manual fallback & instant JSON paste state
   const [manualText, setManualText] = useState('');
   const [manualSaving, setManualSaving] = useState(false);
+  const [jsonText, setJsonText] = useState('');
+  const [jsonChecking, setJsonChecking] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const queuedImagesRef = useRef<QueuedImageItem[]>([]);
@@ -147,6 +150,8 @@ function DuolingoScanModalContent({
       setIsSaving(false);
       setManualText('');
       setManualSaving(false);
+      setJsonText('');
+      setJsonChecking(false);
     },
     [clearPreviews]
   );
@@ -260,6 +265,71 @@ function DuolingoScanModalContent({
       }
       return prev.filter((item) => item.id !== id);
     });
+  };
+
+  const applyScanResultToPreview = useCallback((result: DuolingoScanResult) => {
+    setScanResult(result);
+    const initialNew = new Set<string>();
+    const initialReset = new Set<string>();
+    for (const w of result.words || []) {
+      const key = w.word.toLowerCase();
+      if (!w.alreadyExists && w.autoSelected) {
+        initialNew.add(key);
+      }
+      if (w.alreadyExists && w.fromMistake && w.existingCardId) {
+        initialReset.add(w.existingCardId);
+      }
+    }
+    setSelectedNewKeys(initialNew);
+    setResetExistingIds(initialReset);
+    setShowOptionalWords(false);
+    setPhase('preview');
+  }, []);
+
+  const handleAnalyzeJsonPaste = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!jsonText.trim() || jsonChecking) return;
+    setErrorMsg('');
+    setJsonChecking(true);
+
+    try {
+      const res = await fetch('/api/duolingo/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          precomputedJson: jsonText,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as DuolingoScanResult & {
+        error?: string;
+      };
+      if (!res.ok) {
+        setErrorMsg(
+          data.error || 'Format JSON belum valid. Cek kembali hasil copy-paste.'
+        );
+        return;
+      }
+      applyScanResultToPreview(data);
+    } catch {
+      setErrorMsg('Gagal menghubungi server. Coba lagi sebentar.');
+    } finally {
+      setJsonChecking(false);
+    }
+  };
+
+  const handleReadClipboardForJson = async () => {
+    setErrorMsg('');
+    try {
+      const clip = await navigator.clipboard.readText();
+      if (!clip.trim()) {
+        toast('Clipboard sedang kosong.');
+        return;
+      }
+      setJsonText(clip);
+      toast('📋 Teks ditempel dari clipboard!');
+    } catch {
+      toast('Tempel manual pakai Ctrl+V atau tahan lalu Tempel di kotak teks.');
+    }
   };
 
   const handleAnalyze = async () => {
@@ -384,24 +454,7 @@ function DuolingoScanModalContent({
           ? { ...results[0], sourceType: overallSourceType }
           : mergeDuolingoScanResults(results, overallSourceType);
 
-      setScanResult(merged);
-
-      // Initialize default checkboxes
-      const initialNew = new Set<string>();
-      const initialReset = new Set<string>();
-      for (const w of merged.words || []) {
-        const key = w.word.toLowerCase();
-        if (!w.alreadyExists && w.autoSelected) {
-          initialNew.add(key);
-        }
-        if (w.alreadyExists && w.fromMistake && w.existingCardId) {
-          initialReset.add(w.existingCardId);
-        }
-      }
-      setSelectedNewKeys(initialNew);
-      setResetExistingIds(initialReset);
-      setShowOptionalWords(false);
-      setPhase('preview');
+      applyScanResultToPreview(merged);
     } catch (err) {
       const msg =
         err instanceof Error
@@ -578,9 +631,11 @@ function DuolingoScanModalContent({
               <h2 className="text-base font-black text-duo-text">
                 {phase === 'manual'
                   ? 'Ketik Kata Manual'
-                  : phase === 'preview'
-                    ? 'Hasil Analisis Duolingo'
-                    : 'Setor SS / PDF Duolingo'}
+                  : phase === 'json'
+                    ? 'Tempel Hasil Chat AI (Instan)'
+                    : phase === 'preview'
+                      ? 'Hasil Analisis Duolingo'
+                      : 'Setor SS / PDF Duolingo'}
               </h2>
               {phase === 'select' && (
                 <p className="text-[11px] text-duo-muted">
@@ -758,13 +813,28 @@ function DuolingoScanModalContent({
                     : 'Pilih SS atau PDF di atas'}
               </button>
 
-              <div className="pt-1 text-center">
+              <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 pt-1 text-center">
                 <button
                   type="button"
-                  onClick={() => setPhase('manual')}
+                  onClick={() => {
+                    setErrorMsg('');
+                    setPhase('json');
+                  }}
+                  className="inline-flex items-center gap-1 text-xs font-extrabold text-duo-green hover:underline"
+                >
+                  <ClipboardPaste className="h-3.5 w-3.5" />
+                  Tempel JSON (Instan)
+                </button>
+                <span className="text-duo-line">·</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setErrorMsg('');
+                    setPhase('manual');
+                  }}
                   className="text-xs font-extrabold text-duo-blue hover:underline"
                 >
-                  Atau ketik kata manual →
+                  Ketik kata manual →
                 </button>
               </div>
             </div>
@@ -1064,6 +1134,66 @@ function DuolingoScanModalContent({
                 </>
               )}
             </div>
+          )}
+
+          {/* FASE 5: INSTANT JSON PASTE (FROM AI CHAT) */}
+          {phase === 'json' && (
+            <form onSubmit={handleAnalyzeJsonPaste} className="space-y-3">
+              {errorMsg && (
+                <div className="flex items-start gap-2.5 rounded-2xl border border-duo-red/40 bg-duo-red/10 p-3.5 text-xs text-duo-text">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-duo-red" />
+                  <span>{errorMsg}</span>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-duo-muted">
+                  Tempel blok hasil dari chat AI di bawah — langsung dicek duplikat &amp; masuk preview dalam &lt; 1 detik.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void handleReadClipboardForJson()}
+                  className="inline-flex items-center gap-1 rounded-lg border border-duo-blue/40 bg-duo-blue/10 px-2.5 py-1 text-[11px] font-extrabold text-duo-blue hover:bg-duo-blue/20"
+                >
+                  <ClipboardPaste className="h-3.5 w-3.5" /> Tempel dari Clipboard
+                </button>
+              </div>
+
+              <textarea
+                rows={7}
+                autoFocus
+                value={jsonText}
+                onChange={(e) => {
+                  setJsonText(e.target.value);
+                  if (errorMsg) setErrorMsg('');
+                }}
+                placeholder={'Tempel JSON hasil analisis di sini...\n{\n  "summaryTitle": "Past Tense & Jadwal Kantor",\n  "words": [...]\n}'}
+                className="duo-input min-h-[168px] font-mono text-xs"
+              />
+
+              <button
+                type="submit"
+                disabled={!jsonText.trim() || jsonChecking}
+                className="duo-btn duo-btn-primary w-full"
+              >
+                <Sparkles className="h-4 w-4" />
+                {jsonChecking ? 'Mengecek daftar katamu...' : 'Buka Preview (Instan)'}
+              </button>
+
+              <div className="pt-1 text-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setErrorMsg('');
+                    setPhase('select');
+                  }}
+                  className="inline-flex items-center gap-1 text-xs font-extrabold text-duo-blue hover:underline"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  Kembali ke Upload SS / PDF
+                </button>
+              </div>
+            </form>
           )}
 
           {/* FASE 4: MANUAL FALLBACK */}

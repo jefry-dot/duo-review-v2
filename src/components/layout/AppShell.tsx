@@ -3,7 +3,17 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { LogOut, Menu, RefreshCw, X } from 'lucide-react';
+import {
+  BookOpen,
+  Flame,
+  Layers,
+  LogOut,
+  Menu,
+  Mic,
+  RefreshCw,
+  Settings,
+  X,
+} from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useAppContext } from '@/components/providers/AppContext';
 import { useToast } from '@/components/providers/ToastProvider';
@@ -13,9 +23,19 @@ import { formatStudyDuration } from '@/types/database';
 
 interface NavItem {
   href: string;
-  emoji: string;
+  emoji?: string;
+  icon?: 'review' | 'vocab' | 'speaking' | 'settings';
   label: string;
   badge?: string;
+}
+
+function renderNavIcon(item: NavItem, active: boolean) {
+  const cls = `h-[18px] w-[18px] shrink-0 ${active ? 'text-duo-green' : 'text-duo-muted'}`;
+  if (item.icon === 'review') return <Layers className={cls} />;
+  if (item.icon === 'vocab') return <BookOpen className={cls} />;
+  if (item.icon === 'speaking') return <Mic className={cls} />;
+  if (item.icon === 'settings') return <Settings className={cls} />;
+  return <span className="text-base leading-none">{item.emoji}</span>;
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -39,10 +59,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isEnglish = !ENABLE_MULTILANG || profile.target_lang === 'English';
 
   const simpleNavItems: NavItem[] = [
-    { href: '/review', emoji: '🧠', label: 'Ulang' },
-    { href: '/vocab', emoji: '📚', label: 'Kosakata' },
-    { href: '/speaking', emoji: '🎙️', label: 'Ngobrol' },
-    { href: '/settings', emoji: '⚙️', label: 'Setelan' },
+    { href: '/review', icon: 'review', label: 'Ulang' },
+    { href: '/vocab', icon: 'vocab', label: 'Kosakata' },
+    { href: '/speaking', icon: 'speaking', label: 'Ngobrol' },
+    { href: '/settings', icon: 'settings', label: 'Setelan' },
   ];
 
   const fullNavItems: NavItem[] = [
@@ -120,13 +140,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           <Link
             href={advancedMode ? '/home' : '/review'}
-            className="flex items-center gap-1.5 text-base font-black tracking-tight text-duo-text lg:text-xl"
+            className="flex items-center gap-2 text-base font-bold tracking-tight text-duo-text lg:text-[17px]"
           >
-            <span className="text-xl lg:text-2xl">🦉</span>
+            <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-duo-green/15 text-duo-green">
+              <Layers className="h-4 w-4" />
+            </span>
             <span>Duo-Review</span>
             {advancedMode && (
-              <span className="hidden rounded-md border border-duo-blue/40 bg-duo-blue/15 px-1.5 py-0.5 text-[10px] font-extrabold text-duo-blue sm:inline-block">
-                V2
+              <span className="hidden rounded-md border border-duo-line bg-duo-card-sub px-1.5 py-0.5 text-[10px] font-semibold text-duo-muted sm:inline-block">
+                Lengkap
               </span>
             )}
           </Link>
@@ -165,10 +187,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           {/* Streak Chip */}
           <span
-            className="shrink-0 rounded-full border border-duo-yellow/30 bg-duo-yellow/12 px-2.5 py-1 text-xs font-extrabold text-duo-yellow"
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-duo-line bg-duo-card-sub px-2.5 py-1 text-xs font-semibold tabular-nums text-duo-text"
             title="Streak harian berturut-turut"
           >
-            🔥 {streak}
+            <Flame className="h-3.5 w-3.5 text-duo-yellow" />
+            <span>{streak}</span>
           </span>
 
           {advancedMode && (
@@ -207,7 +230,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Mobile Drawer Backdrop */}
       {drawerOpen && (
         <div
-          className="fixed inset-0 z-[85] bg-[#080e12]/75 backdrop-blur-xs lg:hidden"
+          className="fixed inset-0 z-[85] bg-black/65 backdrop-blur-xs lg:hidden"
           onClick={() => setDrawerOpen(false)}
         />
       )}
@@ -215,7 +238,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Permanent Desktop Sidebar / Mobile Slide-Out Drawer */}
       <aside
         aria-label="Navigasi Utama"
-        className={`fixed top-0 bottom-0 left-0 z-[90] flex w-[264px] max-w-[82vw] flex-col border-r-2 border-duo-line bg-duo-sidebar px-3 py-4 shadow-2xl transition-transform duration-200 ease-out lg:top-[60px] lg:z-40 lg:w-[238px] lg:max-w-none lg:translate-x-0 lg:shadow-none ${
+        className={`fixed top-0 bottom-0 left-0 z-[90] flex w-[256px] max-w-[82vw] flex-col border-r border-duo-line bg-duo-sidebar px-3 py-4 shadow-2xl transition-transform duration-200 ease-out lg:top-[60px] lg:z-40 lg:w-[228px] lg:max-w-none lg:translate-x-0 lg:shadow-none ${
           drawerOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -241,7 +264,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         {/* Navigation Links */}
-        <nav className="flex flex-1 flex-col gap-1.5 overflow-y-auto">
+        <nav className="flex flex-1 flex-col gap-1 overflow-y-auto">
           {navItems.map((item) => {
             const active =
               pathname === item.href || pathname.startsWith(`${item.href}/`);
@@ -250,18 +273,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 key={item.href}
                 href={item.href}
                 onClick={() => setDrawerOpen(false)}
-                className={`flex items-center justify-between rounded-xl border-2 px-3.5 py-2.5 text-sm font-extrabold transition ${
+                className={`flex items-center justify-between rounded-xl border px-3 py-2.5 text-sm font-semibold transition ${
                   active
-                    ? 'border-duo-blue/45 bg-duo-blue/15 text-duo-blue'
-                    : 'border-transparent text-duo-muted hover:bg-white/[0.04] hover:text-duo-text'
+                    ? 'border-duo-line bg-white/[0.06] text-duo-text'
+                    : 'border-transparent text-duo-muted hover:bg-white/[0.03] hover:text-duo-text'
                 }`}
               >
-                <span className="flex items-center gap-3">
-                  <span className="text-lg leading-none">{item.emoji}</span>
+                <span className="flex items-center gap-2.5">
+                  {renderNavIcon(item, active)}
                   <span>{item.label}</span>
                 </span>
                 {item.badge && (
-                  <span className="rounded-md border border-duo-yellow/40 bg-duo-yellow/15 px-1.5 py-0.5 text-[10px] font-black text-duo-yellow">
+                  <span className="rounded-md border border-duo-line bg-duo-card-sub px-1.5 py-0.5 text-[10px] font-semibold text-duo-yellow">
                     {item.badge}
                   </span>
                 )}
@@ -338,13 +361,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`flex flex-col items-center justify-center rounded-xl py-1.5 text-[11px] font-extrabold transition ${
+                  className={`flex flex-col items-center justify-center rounded-xl py-1.5 text-[11px] font-semibold transition ${
                     active
-                      ? 'bg-duo-blue/15 text-duo-blue'
+                      ? 'bg-white/[0.06] text-duo-text'
                       : 'text-duo-muted hover:text-duo-text'
                   }`}
                 >
-                  <span className="text-lg leading-none">{item.emoji}</span>
+                  {renderNavIcon(item, active)}
                   <span className="mt-1">{item.label}</span>
                 </Link>
               );
