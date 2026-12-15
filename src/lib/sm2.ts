@@ -27,10 +27,14 @@ export interface Sm2Result {
 }
 
 /**
- * SuperMemo SM-2 algorithm ported cleanly from Duo-Review V1 (SpacedRepetition.gs).
+ * SuperMemo SM-2 algorithm with smooth progressive-level drops and optional holdLevel.
  * Grade values: 1 = Lupa/Salah, 3 = Susah, 4 = Oke, 5 = Gampang
  */
-export function calculateSM2(card: Sm2CardInput, gradeInput: number): Sm2Result {
+export function calculateSM2(
+  card: Sm2CardInput,
+  gradeInput: number,
+  options?: { holdLevel?: boolean }
+): Sm2Result {
   let reps = Number(card.reps) || 0;
   let ef = Number(card.ef) || 2.5;
   let interval = Number(card.interval_days ?? card.interval) || 0;
@@ -38,9 +42,13 @@ export function calculateSM2(card: Sm2CardInput, gradeInput: number): Sm2Result 
   const grade = Number(gradeInput);
 
   if (grade < 3) {
-    reps = 0;
+    // Smooth 1-step drop at higher levels instead of resetting all the way to Lv 1
+    reps = reps >= 3 ? Math.max(1, reps - 1) : 0;
     interval = 1;
     lapses += 1;
+  } else if (options?.holdLevel) {
+    // Answered correctly using Word Bank Help on Lv 5–6: keep reps at current level
+    interval = Math.max(1, Math.min(interval || 1, 3));
   } else {
     if (reps === 0) {
       interval = grade === 5 ? 3 : 1;
@@ -72,6 +80,12 @@ export function getIntervalPreview(
     4: calculateSM2(card, 4).interval,
     5: calculateSM2(card, 5).interval,
   };
+}
+
+export function getDifficultyLevel(repetitions: number): 1 | 2 | 3 | 4 | 5 | 6 {
+  const r = Math.max(0, Number(repetitions) || 0);
+  if (r >= 5) return 6;
+  return (r + 1) as 1 | 2 | 3 | 4 | 5;
 }
 
 export function getStageType(repetitions: number): QuestionType {

@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { Suspense, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useAppContext } from '@/components/providers/AppContext';
 import { ShadowingDrill } from '@/components/speaking/ShadowingDrill';
 import { ToeflSpeakingDrill } from '@/components/speaking/ToeflSpeakingDrill';
@@ -8,9 +9,30 @@ import { LiveVoiceTutorClient } from '@/components/speaking/LiveVoiceTutorClient
 
 type SpeakingTab = 'shadowing' | 'toefl' | 'live';
 
-export default function SpeakingStudioPage() {
+function SpeakingStudioContent() {
+  const searchParams = useSearchParams();
   const { advancedMode } = useAppContext();
-  const [tab, setTab] = useState<SpeakingTab>('shadowing');
+
+  const tabParam = searchParams.get('tab');
+  const logIdParam = searchParams.get('logId');
+  const shouldOpenLive = tabParam === 'live' || Boolean(logIdParam);
+  const routeKey = `${tabParam || ''}:${logIdParam || ''}`;
+
+  const [manualChoice, setManualChoice] = useState<{
+    key: string;
+    tab: SpeakingTab;
+  } | null>(null);
+
+  const tab: SpeakingTab =
+    manualChoice?.key === routeKey
+      ? manualChoice.tab
+      : shouldOpenLive
+        ? 'live'
+        : 'shadowing';
+
+  const setTab = (next: SpeakingTab) => {
+    setManualChoice({ key: routeKey, tab: next });
+  };
 
   const activeTab: SpeakingTab = !advancedMode && tab === 'toefl' ? 'shadowing' : tab;
 
@@ -91,7 +113,20 @@ export default function SpeakingStudioPage() {
 
       {activeTab === 'shadowing' && <ShadowingDrill />}
       {activeTab === 'toefl' && advancedMode && <ToeflSpeakingDrill />}
-      {activeTab === 'live' && <LiveVoiceTutorClient />}
+      {activeTab === 'live' && (
+        <LiveVoiceTutorClient
+          key={logIdParam || 'default'}
+          initialLogId={logIdParam}
+        />
+      )}
     </div>
+  );
+}
+
+export default function SpeakingStudioPage() {
+  return (
+    <Suspense fallback={null}>
+      <SpeakingStudioContent />
+    </Suspense>
   );
 }

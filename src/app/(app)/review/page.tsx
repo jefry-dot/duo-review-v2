@@ -1,18 +1,22 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Camera, Mic, Volume2, Zap } from 'lucide-react';
 import { useAppContext } from '@/components/providers/AppContext';
 import { useToast } from '@/components/providers/ToastProvider';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { DuolingoScanModal } from '@/components/duolingo/DuolingoScanModal';
+import { DuolingoJournalStrip } from '@/components/duolingo/DuolingoJournalStrip';
+import { DuolingoLogDrawer } from '@/components/duolingo/DuolingoLogDrawer';
 import { WordBankTray } from '@/components/review/WordBankTray';
 import { FeedbackBox } from '@/components/review/FeedbackBox';
 import { playSoundFx, speakBrowser } from '@/lib/audio-fx';
 import { normText, shuffleArray } from '@/lib/sm2';
 import {
   todayDateString,
+  type DuolingoLog,
   type MemoryRadarSummary,
   type ReviewQuestion,
 } from '@/types/database';
@@ -30,7 +34,35 @@ interface SummaryStats {
 
 type ViewPhase = 'home' | 'loading' | 'session' | 'done';
 
-export default function ReviewPage() {
+const LEVEL_LABELS: Record<1 | 2 | 3 | 4 | 5 | 6, string> = {
+  1: 'Level 1 · Kenalan',
+  2: 'Level 2 · Susun Kalimat',
+  3: 'Level 3 · Dengar',
+  4: 'Level 4 · Isi Kosong',
+  5: 'Level 5 · Tulis Sendiri',
+  6: 'Level 6 · Tantangan Combo',
+};
+
+function renderHighlightedContext(sentence: string, targetWord: string) {
+  const cleanWord = targetWord.trim();
+  if (!cleanWord) return sentence;
+  const escaped = cleanWord.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`(${escaped})`, 'gi');
+  const parts = sentence.split(re);
+  return parts.map((part, idx) =>
+    part.toLowerCase() === cleanWord.toLowerCase() ? (
+      <span key={idx} className="font-semibold text-duo-blue underline decoration-duo-blue/50 underline-offset-4">
+        {part}
+      </span>
+    ) : (
+      <React.Fragment key={idx}>{part}</React.Fragment>
+    )
+  );
+}
+
+function ReviewPageContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const { profile, advancedMode, setStreak } = useAppContext();
   const { toast } = useToast();
 
@@ -52,10 +84,17 @@ export default function ReviewPage() {
   const [quitModalOpen, setQuitModalOpen] = useState(false);
   const [rescheduling, setRescheduling] = useState(false);
   const [sessionMode, setSessionMode] = useState<'due' | 'practice' | 'rescue'>('due');
+  const [activeLogId, setActiveLogId] = useState<string | null>(null);
+  const [activeLogTitle, setActiveLogTitle] = useState<string | null>(null);
+  const [usedWordBankHelp, setUsedWordBankHelp] = useState(false);
   const [scanModalOpen, setScanModalOpen] = useState(false);
   const [scanModalPhase, setScanModalPhase] = useState<'select' | 'manual'>('select');
+  const [duolingoLogs, setDuolingoLogs] = useState<DuolingoLog[]>([]);
+  const [loadingLogs, setLoadingLogs] = useState(true);
+  const [selectedLogId, setSelectedLogId] = useState<string | null>(null);
   const [seedingStarter, setSeedingStarter] = useState(false);
   const pendingGradesRef = useRef<Set<Promise<void>>>(new Set());
+  const autoStartedLogRef = useRef<string | null>(null);
 
   const loadSummary = useCallback(async () => {
     setLoadingSummary(true);
@@ -80,6 +119,23 @@ export default function ReviewPage() {
     }
   }, [setStreak, toast]);
 
+  const loadDuolingoLogs = useCallback(async () => {
+    setLoadingLogs(true);
+    try {
+      const res = await fetch('/api/duolingo/logs?limit=20', {
+        cache: 'no-store',
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { logs?: DuolingoLog[] };
+        setDuolingoLogs(Array.isArray(data.logs) ? data.logs : []);
+      }
+    } catch {
+      // Non-blocking: journal strip stays quiet on transient error
+    } finally {
+      setLoadingLogs(false);
+    }
+  }, []);
+
   useEffect(() => {
     let active = true;
     const today = todayDateString();
@@ -98,6 +154,18 @@ export default function ReviewPage() {
       .finally(() => {
         if (active) setLoadingSummary(false);
       });
+
+    fetch('/api/duolingo/logs?limit=20', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { logs?: DuolingoLog[] } | null) => {
+        if (!active || !data) return;
+        setDuolingoLogs(Array.isArray(data.logs) ? data.logs : []);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setLoadingLogs(false);
+      });
+
     return () => {
       active = false;
     };
@@ -117,51 +185,72 @@ export default function ReviewPage() {
     }
   }, [phase, currentQuestion, answered, profile.target_lang]);
 
-  const startSession = async (mode: 'due' | 'practice' | 'rescue') => {
-    setSessionMode(mode);
-    setPhase('loading');
-    try {
-      const today = todayDateString();
-      const limit = mode === 'rescue' ? 10 : advancedMode ? 15 : 8;
-      const res = await fetch(
-        `/api/review/session?mode=${mode}&limit=${limit}&date=${encodeURIComponent(today)}`,
-        { cache: 'no-store' }
-      );
-      const data = await res.json();
-      if (!res.ok) {
-        toast(data.error || 'Gagal memuat sesi review');
-        setPhase('home');
-        return;
-      }
-
-      const qs = (data.questions || []) as ReviewQuestion[];
-      if (!qs.length) {
-        toast(
-          mode === 'due'
-            ? 'Tidak ada kata yang perlu direview hari ini 🎉'
-            : 'Belum ada kosakata untuk dilatih.'
+  const startSession = useCallback(
+    async (mode: 'due' | 'practice' | 'rescue', logId?: string) => {
+      setSessionMode(mode);
+      setActiveLogId(logId || null);
+      setActiveLogTitle(null);
+      setUsedWordBankHelp(false);
+      setPhase('loading');
+      try {
+        const today = todayDateString();
+        const limit = mode === 'rescue' ? 10 : advancedMode ? 15 : 8;
+        const logQuery = logId ? `&logId=${encodeURIComponent(logId)}` : '';
+        const res = await fetch(
+          `/api/review/session?mode=${mode}&limit=${limit}&date=${encodeURIComponent(today)}${logQuery}`,
+          { cache: 'no-store' }
         );
+        const data = await res.json();
+        if (!res.ok) {
+          toast(data.error || 'Gagal memuat sesi review');
+          setPhase('home');
+          return;
+        }
+
+        const qs = (data.questions || []) as ReviewQuestion[];
+        if (!qs.length) {
+          toast(
+            mode === 'due'
+              ? 'Tidak ada kata yang perlu direview hari ini 🎉'
+              : 'Belum ada kosakata untuk dilatih.'
+          );
+          setPhase('home');
+          return;
+        }
+
+        if (data.aiError) {
+          toast('Mode bank lokal aktif (AI sedang sibuk)', 3500);
+        }
+
+        setActiveLogTitle(data.logTitle ? String(data.logTitle) : null);
+        setQueue(qs);
+        setIndex(0);
+        setCorrectCount(0);
+        setWrongCount(0);
+        setAnswered(false);
+        setSelectedOptionIdx(null);
+        setTypedInput('');
+        setUsedWordBankHelp(false);
+        setPhase('session');
+      } catch {
+        toast('Gagal memulai sesi review');
         setPhase('home');
-        return;
       }
+    },
+    [advancedMode, toast]
+  );
 
-      if (data.aiError) {
-        toast('Mode bank lokal aktif (AI sedang sibuk)', 3500);
-      }
-
-      setQueue(qs);
-      setIndex(0);
-      setCorrectCount(0);
-      setWrongCount(0);
-      setAnswered(false);
-      setSelectedOptionIdx(null);
-      setTypedInput('');
-      setPhase('session');
-    } catch {
-      toast('Gagal memulai sesi review');
-      setPhase('home');
-    }
-  };
+  // Auto-start targeted log session when arriving via /review?logId=<uuid> (e.g. from Kosakata tab)
+  const urlLogId = searchParams.get('logId');
+  useEffect(() => {
+    if (!urlLogId || autoStartedLogRef.current === urlLogId) return;
+    autoStartedLogRef.current = urlLogId;
+    router.replace('/review');
+    const t = window.setTimeout(() => {
+      void startSession('due', urlLogId);
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [urlLogId, router, startSession]);
 
   const lockFeedback = (q: ReviewQuestion, ok: boolean, msg: string) => {
     setAnswered(true);
@@ -244,6 +333,7 @@ export default function ReviewPage() {
           grade,
           questionType: currentQuestion.type,
           isCorrect,
+          usedWordBankHelp,
           date: todayDateString(),
         }),
       })
@@ -286,6 +376,7 @@ export default function ReviewPage() {
       setSelectedOptionIdx(null);
       setTypedInput('');
       setFeedbackMsg('');
+      setUsedWordBankHelp(false);
     }
   };
 
@@ -295,6 +386,7 @@ export default function ReviewPage() {
     currentQuestion,
     answered,
     isCorrect,
+    usedWordBankHelp,
     quitModalOpen,
     handleOptionSelect: (() => {}) as (idx: number) => void,
     handleGrade: (() => {}) as (g: 0 | 1 | 3 | 4 | 5) => void,
@@ -352,7 +444,12 @@ export default function ReviewPage() {
         return;
       }
 
-      if (st.isCorrect) {
+      if (st.isCorrect && st.usedWordBankHelp) {
+        if (key === 'Enter' || key === '1' || key === ' ') {
+          e.preventDefault();
+          st.handleGrade(3);
+        }
+      } else if (st.isCorrect) {
         if (key === '1') {
           e.preventDefault();
           st.handleGrade(3);
@@ -379,6 +476,7 @@ export default function ReviewPage() {
       currentQuestion,
       answered,
       isCorrect,
+      usedWordBankHelp,
       quitModalOpen,
       handleOptionSelect,
       handleGrade,
@@ -407,10 +505,18 @@ export default function ReviewPage() {
     return (
       <div className="duo-card p-10 text-center animate-fade-in">
         <div className="mx-auto mb-4 h-9 w-9 animate-spin rounded-full border-4 border-duo-line border-t-duo-green" />
-        <h2 className="text-lg font-black">Menyiapkan Sesi Review...</h2>
+        <h2 className="text-lg font-bold text-duo-text">
+          {advancedMode ? 'Menyiapkan Sesi Review...' : 'Menyiapkan Latihan...'}
+        </h2>
         <p className="mt-1 text-sm text-duo-muted">
-          Mengecek Bank Soal cache &amp; menyiapkan latihan adaptif SM-2 untuk{' '}
-          <b>{profile.target_lang}</b>.
+          {advancedMode ? (
+            <>
+              Mengecek Bank Soal cache &amp; menyiapkan latihan adaptif SM-2 untuk{' '}
+              <b>{profile.target_lang}</b>.
+            </>
+          ) : (
+            'Menyiapkan latihan Bahasa Inggrismu...'
+          )}
         </p>
       </div>
     );
@@ -454,7 +560,11 @@ export default function ReviewPage() {
             ⚡ Ulang {advancedMode ? 'Lagi' : '8 Kata Lagi'}
           </button>
           <Link
-            href="/speaking"
+            href={
+              activeLogId
+                ? `/speaking?tab=live&logId=${encodeURIComponent(activeLogId)}`
+                : '/speaking?tab=live'
+            }
             className="duo-btn duo-btn-ghost sm:min-w-[170px]"
           >
             <Mic className="h-4 w-4 text-duo-green" /> Latih Ucap
@@ -484,8 +594,23 @@ export default function ReviewPage() {
 
         {/* Question Card */}
         <div key={`${currentQuestion.id}-${index}`} className="duo-card p-5 sm:p-6">
-          <div className="mb-3 flex flex-wrap items-center gap-2 text-xs font-extrabold tracking-wider text-duo-muted uppercase">
-            <span>{getQuestionTitle(currentQuestion)}</span>
+          <div className="mb-3 flex flex-wrap items-center gap-2 text-xs font-semibold text-duo-muted">
+            <span className="tracking-wide uppercase">{getQuestionTitle(currentQuestion)}</span>
+            {currentQuestion.difficultyLevel && (
+              <span className="rounded-md border border-duo-line bg-duo-card-sub px-2 py-0.5 text-[11px] font-semibold text-duo-text">
+                {LEVEL_LABELS[currentQuestion.difficultyLevel]}
+              </span>
+            )}
+            {activeLogTitle && (
+              <span className="rounded-md border border-duo-green/35 bg-duo-green/10 px-2 py-0.5 text-[11px] font-semibold text-duo-green">
+                {activeLogTitle}
+              </span>
+            )}
+            {currentQuestion.comboWord && (
+              <span className="rounded-md border border-duo-yellow/35 bg-duo-yellow/12 px-2 py-0.5 text-[11px] font-semibold text-duo-yellow">
+                Gabungkan: {currentQuestion.word} + {currentQuestion.comboWord}
+              </span>
+            )}
             {advancedMode && sessionMode === 'rescue' && (
               <span className="rounded-md bg-duo-yellow/20 px-2 py-0.5 text-[10px] text-duo-yellow normal-case">
                 🚑 5-Minute Rescue
@@ -514,25 +639,32 @@ export default function ReviewPage() {
 
           {/* Prompt Display */}
           {currentQuestion.type === 'mc_meaning' && (
-            <div className="my-3 flex flex-wrap items-center gap-3">
-              <span className="text-2xl font-black text-duo-text sm:text-3xl">
-                {currentQuestion.prompt}
-              </span>
-              {currentQuestion.ipa_phonetics && (
-                <span className="rounded-lg bg-duo-bg px-2.5 py-1 font-mono text-sm text-duo-blue">
-                  {currentQuestion.ipa_phonetics}
+            <div className="my-3 space-y-2.5">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="text-2xl font-bold text-duo-text sm:text-3xl">
+                  {currentQuestion.prompt}
                 </span>
+                {currentQuestion.ipa_phonetics && (
+                  <span className="rounded-lg bg-duo-bg px-2.5 py-1 font-mono text-sm text-duo-blue">
+                    {currentQuestion.ipa_phonetics}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    speakBrowser(currentQuestion.word, profile.target_lang)
+                  }
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-duo-blue/35 bg-duo-blue/15 text-duo-blue transition active:scale-95"
+                  title="Dengar pelafalan"
+                >
+                  <Volume2 className="h-5 w-5" />
+                </button>
+              </div>
+              {currentQuestion.contextSentence && (
+                <div className="rounded-xl border border-duo-line bg-duo-card-sub px-3.5 py-2.5 text-sm leading-relaxed text-duo-text/90">
+                  “{renderHighlightedContext(currentQuestion.contextSentence, currentQuestion.word)}”
+                </div>
               )}
-              <button
-                type="button"
-                onClick={() =>
-                  speakBrowser(currentQuestion.word, profile.target_lang)
-                }
-                className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-duo-blue text-white transition active:scale-95"
-                title="Dengar pelafalan"
-              >
-                <Volume2 className="h-5 w-5" />
-              </button>
             </div>
           )}
 
@@ -600,6 +732,14 @@ export default function ReviewPage() {
           {currentQuestion.tokens.length > 0 ? (
             <WordBankTray
               tokens={currentQuestion.tokens}
+              targetLang={profile.target_lang}
+              disabled={answered}
+              submitting={checking}
+              onSubmit={handleCheckFreeAnswer}
+            />
+          ) : usedWordBankHelp && (currentQuestion.fallbackTokens?.length ?? 0) > 0 ? (
+            <WordBankTray
+              tokens={currentQuestion.fallbackTokens!}
               targetLang={profile.target_lang}
               disabled={answered}
               submitting={checking}
@@ -674,6 +814,20 @@ export default function ReviewPage() {
                   {checking ? 'Mengecek...' : 'Periksa Jawaban'}
                 </button>
               )}
+              {!answered &&
+                !usedWordBankHelp &&
+                currentQuestion.type === 'translate' &&
+                (currentQuestion.fallbackTokens?.length ?? 0) > 0 && (
+                  <div className="pt-0.5 text-center">
+                    <button
+                      type="button"
+                      onClick={() => setUsedWordBankHelp(true)}
+                      className="text-xs font-semibold text-duo-blue hover:underline"
+                    >
+                      Lagi di HP? Pakai Susun Kata
+                    </button>
+                  </div>
+                )}
             </form>
           )}
 
@@ -684,13 +838,17 @@ export default function ReviewPage() {
               isCorrect={isCorrect}
               message={feedbackMsg}
               targetLang={profile.target_lang}
+              usedWordBankHelp={usedWordBankHelp}
               onGrade={handleGrade}
             />
           )}
         </div>
 
-        <div className="hidden items-center justify-center gap-4 text-[11px] font-bold text-duo-muted sm:flex">
-          <span><kbd className="rounded border border-duo-line bg-duo-card-sub px-1.5 py-0.5">1–4</kbd> Pilih / Nilai SM-2</span>
+        <div className="hidden items-center justify-center gap-4 text-[11px] font-medium text-duo-muted sm:flex">
+          <span>
+            <kbd className="rounded border border-duo-line bg-duo-card-sub px-1.5 py-0.5">1–4</kbd>{' '}
+            {advancedMode ? 'Pilih / Nilai SM-2' : 'Pilih Jawaban'}
+          </span>
           <span><kbd className="rounded border border-duo-line bg-duo-card-sub px-1.5 py-0.5">Enter</kbd> Lanjut / Oke</span>
           <span><kbd className="rounded border border-duo-line bg-duo-card-sub px-1.5 py-0.5">R</kbd> Putar Ulang Audio</span>
         </div>
@@ -779,11 +937,15 @@ export default function ReviewPage() {
     } else {
       toast('✅ Catatan Duolingo hari ini tersimpan!');
     }
-    await loadSummary();
+    await Promise.all([loadSummary(), loadDuolingoLogs()]);
     if (payload.startNow) {
-      void startSession(
-        payload.savedCount > 0 || payload.resetCount > 0 ? 'due' : 'practice'
-      );
+      if (payload.logId) {
+        void startSession('due', payload.logId);
+      } else {
+        void startSession(
+          payload.savedCount > 0 || payload.resetCount > 0 ? 'due' : 'practice'
+        );
+      }
     }
   };
 
@@ -943,12 +1105,31 @@ export default function ReviewPage() {
           </>
         )}
 
+        <DuolingoJournalStrip
+          logs={duolingoLogs}
+          loading={loadingLogs}
+          onSelectLog={setSelectedLogId}
+        />
+
         <DuolingoScanModal
           open={scanModalOpen}
           initialPhase={scanModalPhase}
           onClose={() => setScanModalOpen(false)}
           onSaved={(payload) => void handleScanSaved(payload)}
           onFallbackManualSaved={() => void loadSummary()}
+        />
+
+        <DuolingoLogDrawer
+          logId={selectedLogId}
+          onClose={() => setSelectedLogId(null)}
+          onPracticeLog={(id) => {
+            setSelectedLogId(null);
+            void startSession('due', id);
+          }}
+          onDeleted={() => {
+            setSelectedLogId(null);
+            void loadDuolingoLogs();
+          }}
         />
       </div>
     );
@@ -1045,6 +1226,12 @@ export default function ReviewPage() {
         )}
       </div>
 
+      <DuolingoJournalStrip
+        logs={duolingoLogs}
+        loading={loadingLogs}
+        onSelectLog={setSelectedLogId}
+      />
+
       {/* Memory Decay Radar */}
       {!loadingSummary && summary?.memoryRadar && totalWords > 0 && (
         <div className="duo-card p-5 sm:p-6">
@@ -1116,6 +1303,27 @@ export default function ReviewPage() {
         onSaved={(payload) => void handleScanSaved(payload)}
         onFallbackManualSaved={() => void loadSummary()}
       />
+
+      <DuolingoLogDrawer
+        logId={selectedLogId}
+        onClose={() => setSelectedLogId(null)}
+        onPracticeLog={(id) => {
+          setSelectedLogId(null);
+          void startSession('due', id);
+        }}
+        onDeleted={() => {
+          setSelectedLogId(null);
+          void loadDuolingoLogs();
+        }}
+      />
     </div>
+  );
+}
+
+export default function ReviewPage() {
+  return (
+    <Suspense fallback={null}>
+      <ReviewPageContent />
+    </Suspense>
   );
 }

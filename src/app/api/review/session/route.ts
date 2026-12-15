@@ -4,6 +4,7 @@ import {
   buildSoftReschedulePlan,
   computeCardPriorityScore,
   computeMemoryRadar,
+  getDifficultyLevel,
   getIntervalPreview,
   getStageType,
   MC_TYPES,
@@ -12,18 +13,24 @@ import {
 } from '@/lib/sm2';
 import { generateAiJson, hasAnyAiConfigured } from '@/lib/ai/router';
 import { buildReviewQuestionsPrompt } from '@/lib/ai/prompts';
+import { resolveActiveTargetLang } from '@/lib/feature-flags';
 import { fetchReviewLogsForStats } from '@/lib/review-stats';
 import {
   resolveClientDate,
+  type DuolingoSavedWordRef,
   type QuestionType,
   type ReviewQuestion,
   type VocabCard,
 } from '@/types/database';
 
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 interface RawAiQuestion {
   id?: string;
   type?: QuestionType;
   prompt?: string;
+  contextSentence?: string;
   audio?: string;
   sentence?: string;
   hint?: string;
@@ -34,11 +41,62 @@ interface RawAiQuestion {
   cached?: boolean;
 }
 
+function pickComboPartner(
+  card: VocabCard,
+  allCards: VocabCard[]
+): VocabCard | null {
+  const others = allCards.filter((o) => o.id !== card.id);
+  if (!others.length) return null;
+  const sameContext = others.filter(
+    (o) =>
+      (card.unit && o.unit && o.unit === card.unit) ||
+      (card.grammar_tag && o.grammar_tag && o.grammar_tag === card.grammar_tag)
+  );
+  const pool = sameContext.length > 0 ? sameContext : others;
+  return shuffleArray(pool)[0] || null;
+}
+
+function buildFallbackWordTokens(
+  answer: string,
+  card: VocabCard,
+  allCards: VocabCard[]
+): string[] {
+  const answerWords = answer
+    .replace(/[.,!?;:"]/g, '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (answerWords.length < 2) return [];
+  const distractors = shuffleArray(allCards.filter((o) => o.id !== card.id))
+    .slice(0, 2)
+    .map((o) => o.word.split(/\s+/)[0])
+    .filter(Boolean);
+  return shuffleArray(answerWords.concat(distractors));
+}
+
 function localFallbackQuestion(card: VocabCard, all: VocabCard[]): RawAiQuestion {
   const type = getStageType(card.reps);
   const others = shuffleArray(all.filter((o) => o.id !== card.id));
 
-  if ((type === 'assemble' || type === 'translate') && card.example) {
+  if (type === 'translate' && card.example) {
+    const rawTokens = card.example.trim().split(/\s+/).filter(Boolean);
+    if (rawTokens.length >= 2) {
+      const distractors = others
+        .slice(0, 2)
+        .map((o) => o.word.split(/\s+/)[0])
+        .filter(Boolean);
+      return {
+        type: 'translate',
+        prompt: card.example_translation || `Terjemahkan kalimat dengan kata "${card.meaning}"`,
+        sentence: card.example,
+        tokens: shuffleArray(rawTokens.concat(distractors)),
+        answer: card.example,
+        options: [],
+      };
+    }
+  }
+
+  if (type === 'assemble' && card.example) {
     const rawTokens = card.example.trim().split(/\s+/).filter(Boolean);
     if (rawTokens.length >= 2) {
       const distractors = others
@@ -111,6 +169,7 @@ function localFallbackQuestion(card: VocabCard, all: VocabCard[]): RawAiQuestion
   return {
     type: 'mc_meaning',
     prompt: card.word,
+    contextSentence: card.example || '',
     audio: card.word,
     options: shuffleArray(
       uniqueArray([card.meaning, ...others.slice(0, 3).map((o) => o.meaning)])
@@ -122,9 +181,11 @@ function localFallbackQuestion(card: VocabCard, all: VocabCard[]): RawAiQuestion
 function decorateQuestion(
   card: VocabCard,
   q: RawAiQuestion,
-  meta: { ai: boolean; cached?: boolean; practice?: boolean }
+  allCards: VocabCard[],
+  meta: { ai: boolean; cached?: boolean; practice?: boolean; comboWord?: string }
 ): ReviewQuestion {
   const stageType = q.type || getStageType(card.reps);
+  const difficultyLevel = getDifficultyLevel(card.reps);
   let options: string[] = [];
   if (MC_TYPES.includes(stageType) && Array.isArray(q.options) && q.options.length) {
     const ans = String(q.answer || card.meaning);
@@ -134,6 +195,21 @@ function decorateQuestion(
   } else if (Array.isArray(q.options)) {
     options = q.options;
   }
+
+  const answerText = String(q.answer || card.meaning);
+  const isFreeTranslate = difficultyLevel >= 5 && stageType === 'translate';
+  const rawTokens = Array.isArray(q.tokens) ? q.tokens.filter(Boolean) : [];
+  const tokens = isFreeTranslate ? [] : shuffleArray(rawTokens);
+  const fallbackTokens = isFreeTranslate
+    ? rawTokens.length > 0
+      ? shuffleArray(rawTokens)
+      : buildFallbackWordTokens(answerText, card, allCards)
+    : undefined;
+
+  const contextSentence =
+    stageType === 'mc_meaning'
+      ? String(q.contextSentence || q.sentence || card.example || '').trim()
+      : '';
 
   return {
     id: card.id,
@@ -147,13 +223,18 @@ function decorateQuestion(
     interval: card.interval_days,
     preview: getIntervalPreview(card),
     type: stageType,
+    difficultyLevel,
+    contextSentence,
+    fallbackTokens,
+    comboWord: meta.comboWord || '',
+    grammarTag: card.grammar_tag || '',
     prompt: q.prompt || '',
     audio: q.audio || card.word,
     sentence: q.sentence || '',
     hint: q.hint || '',
     options,
-    tokens: Array.isArray(q.tokens) ? shuffleArray(q.tokens) : [],
-    answer: String(q.answer || card.meaning),
+    tokens,
+    answer: answerText,
     explanation: q.explanation || '',
     ai: meta.ai,
     cached: meta.cached,
@@ -178,14 +259,18 @@ export async function GET(request: Request) {
         : 'due';
   const limit = Math.min(25, Math.max(1, Number(searchParams.get('limit')) || 15));
   const today = resolveClientDate(searchParams.get('date'));
+  const rawLogId = String(searchParams.get('logId') || '').trim();
+  const validLogId = UUID_RE.test(rawLogId) ? rawLogId : '';
+
+  const activeLang = resolveActiveTargetLang(profile.target_lang);
 
   const [cardsRes, logStats] = await Promise.all([
     supabase
       .from('vocab_cards')
       .select('*')
       .eq('user_id', user.id)
-      .eq('target_lang', profile.target_lang),
-    fetchReviewLogsForStats(supabase, user.id, profile.target_lang, today, false),
+      .eq('target_lang', activeLang),
+    fetchReviewLogsForStats(supabase, user.id, activeLang, today, false),
   ]);
 
   if (cardsRes.error) {
@@ -208,7 +293,7 @@ export async function GET(request: Request) {
 
   if (summaryOnly) {
     return NextResponse.json({
-      targetLang: profile.target_lang,
+      targetLang: activeLang,
       totalWords: allCards.length,
       dueToday: dueCards.length,
       overdueCount: memoryRadar.overdueCount,
@@ -219,21 +304,89 @@ export async function GET(request: Request) {
     });
   }
 
+  let logTitle: string | null = null;
+  let logMatchedCards: VocabCard[] = [];
+
+  if (validLogId) {
+    const { data: logRow } = await supabase
+      .from('duolingo_logs')
+      .select('id, summary_title, saved_words_json')
+      .eq('id', validLogId)
+      .eq('user_id', user.id)
+      .maybeSingle();
+
+    if (logRow) {
+      logTitle = String(logRow.summary_title || '').trim() || null;
+      const refs = Array.isArray(logRow.saved_words_json)
+        ? (logRow.saved_words_json as DuolingoSavedWordRef[])
+        : [];
+      const mistakeById = new Set<string>();
+      const mistakeByWord = new Set<string>();
+      const targetIds = new Set<string>();
+      const targetWords = new Set<string>();
+
+      for (const ref of refs) {
+        const cid = String(ref?.cardId || '').trim();
+        const w = String(ref?.word || '').trim().toLowerCase();
+        if (cid) targetIds.add(cid);
+        if (w) targetWords.add(w);
+        if (ref?.fromMistake) {
+          if (cid) mistakeById.add(cid);
+          if (w) mistakeByWord.add(w);
+        }
+      }
+
+      // Bypass due_date <= today so any Duolingo log (today or earlier) can always be drilled
+      logMatchedCards = allCards
+        .filter(
+          (c) =>
+            targetIds.has(c.id) ||
+            targetWords.has(String(c.word || '').trim().toLowerCase())
+        )
+        .sort((a, b) => {
+          const aMistake =
+            mistakeById.has(a.id) ||
+            mistakeByWord.has(a.word.trim().toLowerCase())
+              ? 1
+              : 0;
+          const bMistake =
+            mistakeById.has(b.id) ||
+            mistakeByWord.has(b.word.trim().toLowerCase())
+              ? 1
+              : 0;
+          if (bMistake !== aMistake) return bMistake - aMistake;
+          if (a.reps !== b.reps) return a.reps - b.reps;
+          return a.interval_days - b.interval_days;
+        })
+        .slice(0, limit);
+
+      if (logMatchedCards.length === 0) {
+        logTitle = null;
+      }
+    }
+  }
+
   const sessionCards =
-    mode === 'practice'
-      ? dueCards
-          .concat(shuffleArray(allCards.filter((c) => String(c.due_date).slice(0, 10) > today)))
-          .slice(0, limit)
-      : mode === 'rescue'
+    logMatchedCards.length > 0
+      ? logMatchedCards
+      : mode === 'practice'
         ? dueCards
-            .slice()
-            .sort(
-              (a, b) =>
-                computeCardPriorityScore(b, today) -
-                computeCardPriorityScore(a, today)
+            .concat(
+              shuffleArray(
+                allCards.filter((c) => String(c.due_date).slice(0, 10) > today)
+              )
             )
-            .slice(0, Math.min(limit, 12))
-        : dueCards.slice(0, limit);
+            .slice(0, limit)
+        : mode === 'rescue'
+          ? dueCards
+              .slice()
+              .sort(
+                (a, b) =>
+                  computeCardPriorityScore(b, today) -
+                  computeCardPriorityScore(a, today)
+              )
+              .slice(0, Math.min(limit, 12))
+          : dueCards.slice(0, limit);
 
   if (!sessionCards.length) {
     return NextResponse.json({
@@ -241,23 +394,35 @@ export async function GET(request: Request) {
       totalDue: dueCards.length,
       totalWords: allCards.length,
       mode,
+      logTitle,
       aiUsed: false,
       aiError: null,
     });
   }
 
-  // 1. Check Question Bank Cache first (match BOTH card_id AND current SM-2 stage q_type!)
+  // 1. Check Question Bank Cache (match stage q_type, times_used < 2, skip Lv 6, require tokens_json for Lv 5)
   const cardIds = sessionCards.map((c) => c.id);
   const expectedTypeByCardId = new Map<string, QuestionType>(
     sessionCards.map((c) => [c.id, getStageType(c.reps)])
   );
+  const levelByCardId = new Map<string, 1 | 2 | 3 | 4 | 5 | 6>(
+    sessionCards.map((c) => [c.id, getDifficultyLevel(c.reps)])
+  );
+  const comboPartnerByCardId = new Map<string, VocabCard>();
+  for (const c of sessionCards) {
+    if (levelByCardId.get(c.id) === 6) {
+      const partner = pickComboPartner(c, allCards);
+      if (partner) comboPartnerByCardId.set(c.id, partner);
+    }
+  }
 
   const { data: cachedRows } = await supabase
     .from('question_bank')
     .select('*')
     .eq('user_id', user.id)
-    .eq('target_lang', profile.target_lang)
-    .in('card_id', cardIds);
+    .eq('target_lang', activeLang)
+    .in('card_id', cardIds)
+    .order('created_at', { ascending: false });
 
   const cachedByCardId = new Map<string, RawAiQuestion>();
   const usedBankRows: Array<{ id: string; times_used: number }> = [];
@@ -266,11 +431,27 @@ export async function GET(request: Request) {
     const cid = String(row.card_id || '');
     const rowType = (row.q_type as QuestionType) || 'mc_meaning';
     const expectedType = expectedTypeByCardId.get(cid);
-    if (cid && expectedType && rowType === expectedType && !cachedByCardId.has(cid)) {
+    const diffLevel = levelByCardId.get(cid) || 1;
+    const timesUsed = Number(row.times_used) || 1;
+    const hasValidLv5Tokens =
+      diffLevel !== 5 ||
+      (Array.isArray(row.tokens_json) && row.tokens_json.length > 0);
+
+    if (
+      cid &&
+      expectedType &&
+      rowType === expectedType &&
+      timesUsed < 2 &&
+      diffLevel < 6 &&
+      hasValidLv5Tokens &&
+      !cachedByCardId.has(cid)
+    ) {
       cachedByCardId.set(cid, {
         id: cid,
         type: rowType,
         prompt: String(row.prompt || ''),
+        contextSentence:
+          rowType === 'mc_meaning' ? String(row.sentence || '') : '',
         audio: String(row.audio_text || ''),
         sentence: String(row.sentence || ''),
         hint: String(row.hint || ''),
@@ -282,12 +463,12 @@ export async function GET(request: Request) {
       });
       usedBankRows.push({
         id: String(row.id),
-        times_used: Number(row.times_used) || 1,
+        times_used: timesUsed,
       });
     }
   }
 
-  // 2. Call AI only for cards missing a cached question for their current SM-2 stage
+  // 2. Call AI for cards without a fresh cached question (including all Lv 6 Boss Combos)
   const missingCards = sessionCards.filter((c) => !cachedByCardId.has(c.id));
   const newAiByCardId = new Map<string, RawAiQuestion>();
   let aiError: string | null = null;
@@ -298,14 +479,23 @@ export async function GET(request: Request) {
         const chunk = missingCards.slice(i, i + 8);
         const chunkIds = new Set(chunk.map((c) => c.id));
         const prompt = buildReviewQuestionsPrompt(
-          chunk.map((c) => ({
-            id: c.id,
-            word: c.word,
-            meaning: c.meaning,
-            example: c.example,
-            type: getStageType(c.reps),
-          })),
-          profile.target_lang,
+          chunk.map((c) => {
+            const partner = comboPartnerByCardId.get(c.id);
+            return {
+              id: c.id,
+              word: c.word,
+              meaning: c.meaning,
+              example: c.example,
+              type: getStageType(c.reps),
+              difficultyLevel: levelByCardId.get(c.id) || 1,
+              grammarTag: c.grammar_tag || '',
+              notes: c.notes || '',
+              ...(partner
+                ? { comboWord: partner.word, comboMeaning: partner.meaning }
+                : {}),
+            };
+          }),
+          activeLang,
           profile.native_lang
         );
 
@@ -320,23 +510,31 @@ export async function GET(request: Request) {
           // Validate card_id belongs to chunk before caching so bad AI IDs never fail batch insert
           if (q && qid && chunkIds.has(qid) && q.answer) {
             const resolvedType = expectedTypeByCardId.get(qid) || q.type || 'mc_meaning';
+            const diffLevel = levelByCardId.get(qid) || 1;
             const normalizedQ: RawAiQuestion = { ...q, id: qid, type: resolvedType };
             newAiByCardId.set(qid, normalizedQ);
-            toCache.push({
-              user_id: user.id,
-              card_id: qid,
-              target_lang: profile.target_lang,
-              q_type: resolvedType,
-              prompt: String(q.prompt || ''),
-              audio_text: String(q.audio || ''),
-              sentence: String(q.sentence || ''),
-              hint: String(q.hint || ''),
-              options_json: Array.isArray(q.options) ? q.options : [],
-              tokens_json: Array.isArray(q.tokens) ? q.tokens : [],
-              answer: String(q.answer || ''),
-              explanation: String(q.explanation || ''),
-              times_used: 1,
-            });
+
+            // Cache Lv 1-5 only; Lv 6 Boss Combos are always freshly generated
+            if (diffLevel < 6) {
+              toCache.push({
+                user_id: user.id,
+                card_id: qid,
+                target_lang: activeLang,
+                q_type: resolvedType,
+                prompt: String(q.prompt || ''),
+                audio_text: String(q.audio || ''),
+                sentence:
+                  resolvedType === 'mc_meaning'
+                    ? String(q.contextSentence || q.sentence || '')
+                    : String(q.sentence || ''),
+                hint: String(q.hint || ''),
+                options_json: Array.isArray(q.options) ? q.options : [],
+                tokens_json: Array.isArray(q.tokens) ? q.tokens : [],
+                answer: String(q.answer || ''),
+                explanation: String(q.explanation || ''),
+                times_used: 1,
+              });
+            }
           }
         }
 
@@ -366,17 +564,20 @@ export async function GET(request: Request) {
 
   const questions: ReviewQuestion[] = sessionCards.map((card) => {
     const q = cachedByCardId.get(card.id) || newAiByCardId.get(card.id);
+    const comboWord = comboPartnerByCardId.get(card.id)?.word;
     if (q && q.answer) {
-      return decorateQuestion(card, q, {
+      return decorateQuestion(card, q, allCards, {
         ai: true,
         cached: Boolean(q.cached),
-        practice: mode === 'practice',
+        practice: mode === 'practice' && logMatchedCards.length === 0,
+        comboWord,
       });
     }
-    return decorateQuestion(card, localFallbackQuestion(card, allCards), {
+    return decorateQuestion(card, localFallbackQuestion(card, allCards), allCards, {
       ai: false,
       cached: false,
-      practice: mode === 'practice',
+      practice: mode === 'practice' && logMatchedCards.length === 0,
+      comboWord,
     });
   });
 
@@ -385,6 +586,7 @@ export async function GET(request: Request) {
     totalDue: dueCards.length,
     totalWords: allCards.length,
     mode,
+    logTitle,
     aiUsed: cachedByCardId.size > 0 || newAiByCardId.size > 0,
     aiError,
   });

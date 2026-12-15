@@ -10,6 +10,7 @@ interface FeedbackBoxProps {
   isCorrect: boolean;
   message: string;
   targetLang: string;
+  usedWordBankHelp?: boolean;
   onGrade: (grade: 0 | 1 | 3 | 4 | 5) => void;
 }
 
@@ -18,6 +19,7 @@ export function FeedbackBox({
   isCorrect,
   message,
   targetLang,
+  usedWordBankHelp = false,
   onGrade,
 }: FeedbackBoxProps) {
   return (
@@ -84,6 +86,19 @@ export function FeedbackBox({
         >
           Lanjutkan ➡️ <kbd className="hidden rounded bg-black/25 px-1.5 py-0.5 text-[10px] sm:inline-block">Enter</kbd>
         </button>
+      ) : isCorrect && usedWordBankHelp ? (
+        <div className="space-y-2">
+          <div className="rounded-xl border border-duo-yellow/35 bg-duo-yellow/10 px-3.5 py-2 text-xs text-duo-yellow">
+            Benar dengan bantuan susun kata — level dipertahankan dulu biar makin mantap!
+          </div>
+          <button
+            type="button"
+            onClick={() => onGrade(3)}
+            className="duo-btn duo-btn-primary w-full"
+          >
+            Lanjutkan <kbd className="hidden rounded bg-black/25 px-1.5 py-0.5 text-[10px] sm:inline-block">Enter</kbd>
+          </button>
+        </div>
       ) : isCorrect ? (
         <div className="grid grid-cols-3 gap-2">
           <button

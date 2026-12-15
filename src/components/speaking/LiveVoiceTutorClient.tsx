@@ -10,6 +10,7 @@ import {
   Phone,
   PhoneOff,
   Send,
+  Target,
   Trash2,
 } from 'lucide-react';
 import { useAppContext } from '@/components/providers/AppContext';
@@ -18,7 +19,12 @@ import {
   useGeminiLiveSession,
   type LiveScenarioId,
 } from '@/hooks/useGeminiLiveSession';
-import { formatStudyDuration, todayDateString, type VocabCard } from '@/types/database';
+import {
+  formatStudyDuration,
+  todayDateString,
+  type DuolingoLog,
+  type VocabCard,
+} from '@/types/database';
 
 const SCENARIOS: Array<{
   id: LiveScenarioId;
@@ -58,16 +64,26 @@ const SCENARIOS: Array<{
   },
 ];
 
-export function LiveVoiceTutorClient() {
+export interface LiveVoiceTutorClientProps {
+  initialLogId?: string | null;
+}
+
+export function LiveVoiceTutorClient({
+  initialLogId = null,
+}: LiveVoiceTutorClientProps) {
   const { profile, advancedMode } = useAppContext();
   const { toast } = useToast();
 
   const [scenario, setScenario] = useState<LiveScenarioId>(
-    advancedMode ? 'daily' : 'vocab_review'
+    initialLogId ? 'vocab_review' : advancedMode ? 'daily' : 'vocab_review'
   );
   const [practiceWords, setPracticeWords] = useState<
     Array<{ word: string; meaning: string }>
   >([]);
+  const [activeDuolingoLog, setActiveDuolingoLog] = useState<DuolingoLog | null>(
+    null
+  );
+  const [useDuolingoMission, setUseDuolingoMission] = useState(true);
   const [textInput, setTextInput] = useState('');
   const [sendingToCoach, setSendingToCoach] = useState(false);
   const [sentToCoach, setSentToCoach] = useState(false);
@@ -95,6 +111,32 @@ export function LiveVoiceTutorClient() {
       active = false;
     };
   }, [profile.target_lang]);
+
+  useEffect(() => {
+    let active = true;
+    const url = initialLogId
+      ? `/api/duolingo/logs?id=${encodeURIComponent(initialLogId)}`
+      : '/api/duolingo/logs?limit=1';
+
+    fetch(url, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { log?: DuolingoLog; logs?: DuolingoLog[] } | null) => {
+        if (!active || !d) return;
+        const found = d.log || d.logs?.[0] || null;
+        setActiveDuolingoLog(found);
+        if (initialLogId && found) {
+          setUseDuolingoMission(true);
+          setScenario((prev) =>
+            prev === 'vocab_review' || prev === 'daily' ? prev : 'vocab_review'
+          );
+        }
+      })
+      .catch(() => undefined);
+
+    return () => {
+      active = false;
+    };
+  }, [initialLogId, profile.target_lang]);
 
   useEffect(() => {
     subtitleEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -127,7 +169,10 @@ export function LiveVoiceTutorClient() {
 
   const handleStartCall = () => {
     setSentToCoach(false);
-    void live.startCall(effectiveScenario, 'Puck');
+    void live.startCall(effectiveScenario, 'Puck', {
+      logId: useDuolingoMission ? activeDuolingoLog?.id : undefined,
+      useDuolingoContext: useDuolingoMission,
+    });
   };
 
   const handleSendText = (e: React.FormEvent) => {
@@ -244,22 +289,80 @@ export function LiveVoiceTutorClient() {
               type="button"
               disabled={live.status !== 'idle'}
               onClick={() => setScenario(sc.id)}
-              className={`rounded-xl border-2 p-3 text-left transition ${
+              className={`rounded-xl border p-3 text-left transition ${
                 effectiveScenario === sc.id
-                  ? 'border-duo-blue bg-duo-blue/15'
-                  : 'border-duo-line bg-duo-card-sub hover:border-duo-blue/50'
+                  ? 'border-duo-green/45 bg-duo-green/10'
+                  : 'border-duo-line bg-duo-card-sub hover:border-duo-line/80'
               } ${live.status !== 'idle' ? 'opacity-60' : ''}`}
             >
-              <div className="text-sm font-black text-duo-text">
-                {sc.emoji} {sc.label}
+              <div className="text-sm font-semibold text-duo-text">
+                {advancedMode ? `${sc.emoji} ${sc.label}` : sc.label}
               </div>
               <div className="mt-0.5 text-xs text-duo-muted">{sc.desc}</div>
             </button>
           ))}
         </div>
 
-        {/* Target Vocab Cheat-Sheet when practicing saved words */}
-        {effectiveScenario === 'vocab_review' && practiceWords.length > 0 && (
+        {/* Duolingo Mission Strip (auto-pulled from latest or selected Duolingo log) */}
+        {activeDuolingoLog &&
+          (effectiveScenario === 'vocab_review' || effectiveScenario === 'daily') && (
+            useDuolingoMission ? (
+              <div className="mt-4 rounded-xl border border-duo-green/35 bg-duo-green/[0.07] p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-duo-green">
+                    <Target className="h-3.5 w-3.5 shrink-0" />
+                    <span>Misi dari Duolingo: {activeDuolingoLog.summary_title}</span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={live.status !== 'idle'}
+                    onClick={() => setUseDuolingoMission(false)}
+                    className="text-[11px] font-medium text-duo-muted transition hover:text-duo-text disabled:opacity-40"
+                  >
+                    Lepas misi
+                  </button>
+                </div>
+
+                {Array.isArray(activeDuolingoLog.saved_words_json) &&
+                  activeDuolingoLog.saved_words_json.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {[...activeDuolingoLog.saved_words_json]
+                        .sort(
+                          (a, b) => (b.fromMistake ? 1 : 0) - (a.fromMistake ? 1 : 0)
+                        )
+                        .slice(0, 5)
+                        .map((w, idx) => (
+                          <span
+                            key={`${w.word}-${idx}`}
+                            className="rounded-lg border border-duo-line bg-duo-bg px-2.5 py-1 text-xs"
+                          >
+                            <b className="text-duo-text">{w.word}</b>
+                            {w.meaning && (
+                              <span className="text-duo-muted"> · {w.meaning}</span>
+                            )}
+                          </span>
+                        ))}
+                    </div>
+                  )}
+              </div>
+            ) : (
+              <div className="mt-3 text-right">
+                <button
+                  type="button"
+                  disabled={live.status !== 'idle'}
+                  onClick={() => setUseDuolingoMission(true)}
+                  className="text-[11px] font-semibold text-duo-green hover:underline disabled:opacity-40"
+                >
+                  Aktifkan lagi misi Duolingo ({activeDuolingoLog.summary_title})
+                </button>
+              </div>
+            )
+          )}
+
+        {/* Target Vocab Cheat-Sheet when practicing saved words (shown if no Duolingo mission active) */}
+        {effectiveScenario === 'vocab_review' &&
+          practiceWords.length > 0 &&
+          !(activeDuolingoLog && useDuolingoMission) && (
           <div className="mt-4 rounded-xl border border-duo-green/35 bg-duo-green/[0.06] p-3.5">
             <div className="text-[11px] font-black text-duo-green uppercase">
               🎯 Coba selipkan kata-kata ini pas ngobrol:

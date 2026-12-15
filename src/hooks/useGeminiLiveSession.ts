@@ -294,7 +294,11 @@ export function useGeminiLiveSession({
   }, [disconnectCall]);
 
   const startCall = useCallback(
-    async (scenario: LiveScenarioId, voice = 'Puck') => {
+    async (
+      scenario: LiveScenarioId,
+      voice = 'Puck',
+      options?: { logId?: string; useDuolingoContext?: boolean }
+    ) => {
       if (statusRef.current !== 'idle') return;
       const callId = ++callIdRef.current;
       statusRef.current = 'connecting';
@@ -340,7 +344,14 @@ export function useGeminiLiveSession({
         const tokenRes = await fetch('/api/ai/live-token', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ scenario, voice }),
+          body: JSON.stringify({
+            scenario,
+            voice,
+            ...(options?.logId ? { logId: options.logId } : {}),
+            ...(typeof options?.useDuolingoContext === 'boolean'
+              ? { useDuolingoContext: options.useDuolingoContext }
+              : {}),
+          }),
         });
         const tokenData = await tokenRes.json();
         if (callId !== callIdRef.current) return;

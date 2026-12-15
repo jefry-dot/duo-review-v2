@@ -64,6 +64,7 @@ export async function POST(request: Request) {
         sentence: String(q.sentence || ''),
         hint: String(q.hint || ''),
         word: String(q.word || ''),
+        comboWord: String(q.comboWord || ''),
         answer: String(q.answer || ''),
         userAnswer,
         targetLang: profile.target_lang,
@@ -91,6 +92,7 @@ export async function POST(request: Request) {
   const grade = Number(body.grade);
   const questionType = String(body.questionType || 'mc_meaning');
   const isCorrect = Boolean(body.isCorrect);
+  const usedWordBankHelp = Boolean(body.usedWordBankHelp);
 
   if (!cardId || ![1, 3, 4, 5].includes(grade)) {
     return NextResponse.json(
@@ -113,7 +115,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const sm2 = calculateSM2(card, grade);
+  const sm2 = calculateSM2(card, grade, { holdLevel: usedWordBankHelp });
   const today = resolveClientDate(body.date);
   const nextDue = addDaysToDate(today, sm2.interval);
 

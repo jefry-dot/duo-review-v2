@@ -77,6 +77,11 @@ export interface ReviewQuestion {
   cached?: boolean;
   practice?: boolean;
   retry?: boolean;
+  difficultyLevel?: 1 | 2 | 3 | 4 | 5 | 6;
+  contextSentence?: string;
+  fallbackTokens?: string[];
+  comboWord?: string;
+  grammarTag?: string;
 }
 
 export interface ToeflAttempt {

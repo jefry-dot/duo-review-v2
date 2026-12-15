@@ -465,7 +465,11 @@ export default function VocabPage() {
                 : '✅ Catatan Duolingo tersimpan!'
           );
           if (payload.startNow) {
-            router.push('/review');
+            router.push(
+              payload.logId
+                ? `/review?logId=${encodeURIComponent(payload.logId)}`
+                : '/review'
+            );
           } else {
             void loadWords();
           }

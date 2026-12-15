@@ -54,28 +54,37 @@ export function buildReviewQuestionsPrompt(
     meaning: string;
     example: string;
     type: QuestionType;
+    difficultyLevel?: 1 | 2 | 3 | 4 | 5 | 6;
+    grammarTag?: string;
+    notes?: string;
+    comboWord?: string;
+    comboMeaning?: string;
   }>,
   targetLang: string,
   nativeLang: string
 ): string {
-  return `You are an expert ${targetLang} teacher creating spaced-repetition review questions for a ${nativeLang}-speaking learner.
+  const isEnglish = targetLang.toLowerCase().includes('english');
 
-Create exactly ONE question for EACH item, using the item's "type". Write meanings, hints and explanations in ${nativeLang}.
-Use FRESH natural sentences (seed: ${Date.now()}). Keep sentences concise (max ~12 words).
+  return `You are an expert ${targetLang} teacher creating progressive spaced-repetition review questions for a ${nativeLang}-speaking learner.
+${isEnglish ? `${INDO_L1_INTERFERENCE_GUIDE}\n` : ''}
+Create exactly ONE question for EACH item, using the item's "type" and "difficultyLevel" (1..6). Write prompts (when in native language), meanings, hints and explanations in ${nativeLang}.
+CRITICAL FRESHNESS RULE: Always write FRESH, natural sentences (seed: ${Date.now()}). Do NOT copy "example" word-for-word; instead mirror its real-life situation or grammar pattern.
+CRITICAL TRAP RULE: If "notes" contains "[Jebakan SS: ...]" or "grammarTag" is non-empty, deliberately design the sentence to test that exact grammar pattern or Indonesian->English trap so the mistake is cured!
 
-Question types:
-- "assemble": Duolingo-style word bank. "prompt" = kalimat pendek dalam ${nativeLang}. "answer" = kalimat terjemahan dalam ${targetLang}. "tokens" = array kata-kata jawaban PLUS 2-4 kata pengecoh (distractors) dalam ${targetLang}.
-- "translate": Translate sentence. "prompt" = kalimat pendek dalam ${nativeLang}. "answer" = kalimat terjemahan dalam ${targetLang}. "tokens" = array kata-kata jawaban + 2-3 kata pengecoh.
-- "listen": Listen & assemble sentence. "audio" = kalimat pendek dalam ${targetLang}. "prompt" = "Dengarkan audio dan susun kalimatnya". "answer" = teks yang diucapkan. "tokens" = array kata-kata jawaban + 2-3 kata pengecoh.
-- "cloze": "sentence" = kalimat ${targetLang} dengan kata target diganti "___". "hint" = terjemahan ${nativeLang}. "answer" = kata yang tepat. "options" = [].
-- "mc_meaning": "prompt" = kata ${targetLang}. "options" = 4 arti ${nativeLang} (1 benar + 3 pengecoh). "answer" = opsi yang benar.
+Progressive Difficulty Rules by difficultyLevel:
+- Level 1 ("mc_meaning"): "prompt" = target word in ${targetLang}. "contextSentence" = 1 short natural ${targetLang} sentence (<= 10 words) clearly using the target word. "options" = 4 concise ${nativeLang} meanings (1 exact correct + 3 plausible distractors). "answer" = exact string matching the correct option.
+- Level 2 ("assemble"): "prompt" = fresh short sentence in ${nativeLang} mirroring the learner's Duolingo pattern. "answer" = natural ${targetLang} translation (6–10 words). "tokens" = array of answer words PLUS 3 plausible distractor words in ${targetLang}.
+- Level 3 ("listen"): "prompt" = "Dengarkan audio dan susun kalimatnya". "audio" = fresh natural ${targetLang} sentence (6–10 words). "answer" = exact same text as "audio". "tokens" = array of answer words PLUS 3 plausible distractor words.
+- Level 4 ("cloze"): "sentence" = richer natural ${targetLang} sentence (10–14 words) with target word/phrase replaced by "___" (may test proper tense/verb/noun form). "hint" = full ${nativeLang} translation of the sentence. "answer" = exact word/form that fills "___". "options" = [], "tokens" = [].
+- Level 5 ("translate"): "prompt" = fresh natural ${nativeLang} sentence (8–13 words) requiring the target word + its grammarTag pattern. "answer" = natural ${targetLang} translation. "tokens" = array of answer words PLUS 2–3 distractors (stored only as optional mobile helper).
+- Level 6 ("translate" — Boss Combo): If "comboWord" is provided, MUST naturally combine BOTH "word" AND "comboWord" inside ONE challenging, natural ${targetLang} sentence (10–16 words) that includes a realistic Indonesian->English trap (tense, preposition, to-be, or verb pattern). "prompt" = ${nativeLang} sentence. "answer" = natural ${targetLang} translation. "tokens" = array of answer words PLUS 2–3 distractors (optional mobile helper).
 
-Every question also needs "explanation": 1-2 short clear sentences in ${nativeLang} (usage tip or nuance).
+Every question also needs "explanation": 1–2 short clear sentences in ${nativeLang} (usage tip or why this grammar form is used).
 
 Items:
 ${JSON.stringify(cards)}
 
-Return strict JSON: {"questions":[{"id":"","type":"","prompt":"","audio":"","sentence":"","hint":"","options":[],"tokens":[],"answer":"","explanation":""}]}`;
+Return strict JSON: {"questions":[{"id":"","type":"","prompt":"","contextSentence":"","audio":"","sentence":"","hint":"","options":[],"tokens":[],"answer":"","explanation":""}]}`;
 }
 
 export function buildGradeAnswerPrompt(params: {
@@ -84,19 +93,24 @@ export function buildGradeAnswerPrompt(params: {
   sentence: string;
   hint: string;
   word: string;
+  comboWord?: string;
   answer: string;
   userAnswer: string;
   targetLang: string;
   nativeLang: string;
 }): string {
+  const comboRule = params.comboWord
+    ? `\nCombo second target word: ${params.comboWord}\nBecause this is a Level 6 Combo challenge, verify that BOTH "${params.word}" and "${params.comboWord}" (or valid grammatical forms) are used naturally.`
+    : '';
+
   return `You grade answers of a ${params.nativeLang}-speaking learner of ${params.targetLang}.
 Question type: ${params.type}
 Question: ${params.type === 'cloze' ? `${params.sentence} (artinya: ${params.hint || ''})` : params.prompt}
-Target word: ${params.word}
+Target word: ${params.word}${comboRule}
 Reference answer: ${params.answer}
 Learner answer: ${params.userAnswer}
 
-Accept the answer if the meaning is correct, uses the target word (valid grammatical form or true synonym for cloze), and grammar is acceptable. Ignore minor capitalization, punctuation, or 1 small typo.
+Accept the answer if the meaning is accurate, uses the target word(s) in a valid grammatical form (or true synonym for cloze), and is natural ${params.targetLang} even if phrased differently from the reference answer. Ignore minor capitalization, punctuation, or 1 small typo.
 Return strict JSON: {"correct":true,"feedback":"1-2 short sentences in ${params.nativeLang}; if wrong or imperfect, show the corrected version"}`;
 }
 
@@ -539,7 +553,7 @@ ATURAN WAJIB (SANGAT KETAT):
      {"pattern":"used to + V1 (kebiasaan masa lalu)","exampleFromSs":"I used to commute by train every morning.","indoNote":"Dipakai untuk kebiasaan dulu yang sekarang sudah tidak dilakukan."}
 
 4. DETEKSI KESALAHAN MERAH / ORANYE (mistakesDetected) — PRIORITAS #1:
-   - Periksa teliti setiap layar apakah ada banner/kotak merah ("Incorrect", "Correct solution:", "The correct answer is") atau oranye ("You have a typo", "Pay attention to...") atau jawaban user yang dicoret.
+   - Periksa teliti setiap layar apakah ada banner/kotak merah ("Salah", "Jawaban benar:", "Incorrect", "Correct solution:", "The correct answer is") atau oranye/hijau typo ("Ada salah eja di jawabanmu.", "KESALAHAN SEBELUMNYA", "You have a typo", "Pay attention to...") atau jawaban user yang dicoret.
    - Untuk setiap kesalahan yang ditemukan, isi:
      * "wrongText": teks jawaban user yang salah (atau deskripsi singkat kesalahannya jika tidak tertulis lengkap).
      * "correctText": jawaban/pembetulan yang benar.
