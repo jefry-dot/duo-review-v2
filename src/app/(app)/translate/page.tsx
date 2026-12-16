@@ -12,19 +12,25 @@ import {
   MessagesSquare,
   PanelLeft,
   PanelLeftClose,
-  Play,
+  Phone,
   ScrollText,
   Send,
   SquarePen,
   Trash2,
-  Volume2,
   X,
 } from 'lucide-react';
 import { useAppContext } from '@/components/providers/AppContext';
 import { useToast } from '@/components/providers/ToastProvider';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
+import { SmartAudioButton } from '@/components/ui/SmartAudioButton';
 import { DialogScriptModal } from '@/components/translate/DialogScriptModal';
-import { playSoundFx, speakBrowser } from '@/lib/audio-fx';
+import {
+  getAlternateTtsVoice,
+  getPreferredTtsVoice,
+  playSoundFx,
+  prefetchSmartAudio,
+  stopAllSmartAudio,
+} from '@/lib/audio-fx';
 import {
   todayDateString,
   toLocalDateString,
@@ -82,8 +88,10 @@ function formatThreadDate(iso: string): string {
 }
 
 export default function TranslatePage() {
-  const { profile } = useAppContext();
+  const { profile, ttsVoicePref } = useAppContext();
   const { toast } = useToast();
+  const partnerVoice = getPreferredTtsVoice(ttsVoicePref);
+  const userVoice = getAlternateTtsVoice(ttsVoicePref);
 
   const [threads, setThreads] = useState<TranslateThreadSummary[]>([]);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
@@ -166,6 +174,7 @@ export default function TranslatePage() {
 
     return () => {
       active = false;
+      stopAllSmartAudio();
     };
   }, [profile.target_lang, toast]);
 
@@ -319,6 +328,33 @@ export default function TranslatePage() {
         data.userMessage || optimisticUser,
         data.assistantMessage!,
       ]);
+
+      // Silently prefetch Gemini TTS while user reads the new reply -> 0ms playback on click!
+      const newReply = data.assistantMessage.reply;
+      if (newReply) {
+        if (resolvedMode === 'dialog') {
+          if (newReply.partnerReply?.english) {
+            prefetchSmartAudio({
+              text: newReply.partnerReply.english,
+              targetLang: profile.target_lang,
+              voice: getPreferredTtsVoice(),
+            });
+          }
+          if (newReply.naturalEnglish) {
+            prefetchSmartAudio({
+              text: newReply.naturalEnglish,
+              targetLang: profile.target_lang,
+              voice: getAlternateTtsVoice(),
+            });
+          }
+        } else if (newReply.naturalEnglish) {
+          prefetchSmartAudio({
+            text: newReply.naturalEnglish,
+            targetLang: profile.target_lang,
+            voice: getPreferredTtsVoice(),
+          });
+        }
+      }
     } catch {
       setMessages((prev) => prev.filter((m) => m.id !== tempId));
       setInput(clean);
@@ -501,7 +537,7 @@ export default function TranslatePage() {
           <button
             type="button"
             onClick={() => setMobileDrawerOpen(false)}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-duo-line text-duo-muted hover:text-duo-text"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-[2px] border border-duo-line text-duo-muted hover:text-duo-text active:scale-[0.96]"
             aria-label="Tutup riwayat"
           >
             <X className="h-4 w-4" />
@@ -510,7 +546,7 @@ export default function TranslatePage() {
           <button
             type="button"
             onClick={() => setDesktopRailOpen(false)}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-transparent text-duo-muted transition hover:border-duo-line hover:text-duo-text"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-[2px] border border-transparent text-duo-muted transition hover:border-duo-line hover:text-duo-text active:scale-[0.96]"
             title="Sembunyikan riwayat"
             aria-label="Sembunyikan riwayat"
           >
@@ -523,10 +559,10 @@ export default function TranslatePage() {
         type="button"
         disabled={sending}
         onClick={() => handleNewChat()}
-        className={`mb-3 inline-flex w-full items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-semibold transition ${
+        className={`mb-3 inline-flex w-full items-center justify-center gap-2 rounded-[2px] border px-3 py-2.5 text-xs font-semibold transition active:scale-[0.98] ${
           activeThreadId === null
-            ? 'border-duo-green/45 bg-duo-green/12 text-duo-green'
-            : 'border-duo-line bg-duo-card-sub text-duo-text hover:border-duo-green/50'
+            ? 'border-duo-blue/50 bg-duo-blue/12 text-duo-blue'
+            : 'border-duo-line bg-duo-card-sub text-duo-text hover:border-duo-blue/50'
         }`}
       >
         <SquarePen className="h-3.5 w-3.5" />
@@ -536,12 +572,12 @@ export default function TranslatePage() {
       <div className="flex-1 space-y-1 overflow-y-auto pr-0.5">
         {loading ? (
           <div className="space-y-1.5">
-            <div className="h-11 animate-pulse rounded-xl bg-duo-card-sub" />
-            <div className="h-11 animate-pulse rounded-xl bg-duo-card-sub" />
-            <div className="h-11 animate-pulse rounded-xl bg-duo-card-sub" />
+            <div className="h-11 animate-pulse bg-duo-card-sub" />
+            <div className="h-11 animate-pulse bg-duo-card-sub" />
+            <div className="h-11 animate-pulse bg-duo-card-sub" />
           </div>
         ) : threads.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-duo-line px-3 py-5 text-center text-xs text-duo-muted">
+          <div className="border border-dashed border-duo-line px-3 py-5 text-center text-xs text-duo-muted">
             Belum ada riwayat. Mulai ketik kalimat di kanan!
           </div>
         ) : (
@@ -552,10 +588,10 @@ export default function TranslatePage() {
             return (
               <div
                 key={thread.id}
-                className={`group flex items-center gap-1 rounded-xl border px-2.5 py-2 transition ${
+                className={`group flex items-center gap-1 border px-2.5 py-2 transition ${
                   isActive
-                    ? 'border-duo-line bg-white/[0.06] text-duo-text'
-                    : 'border-transparent text-duo-muted hover:bg-white/[0.03] hover:text-duo-text'
+                    ? 'border-duo-blue/40 bg-duo-blue/10 text-duo-text'
+                    : 'border-transparent text-duo-muted hover:bg-duo-card-sub hover:text-duo-text'
                 }`}
               >
                 <button
@@ -568,13 +604,13 @@ export default function TranslatePage() {
                     {isDialog ? (
                       <MessagesSquare
                         className={`h-3.5 w-3.5 shrink-0 ${
-                          isActive ? 'text-duo-green' : 'text-duo-blue'
+                          isActive ? 'text-duo-blue' : 'text-duo-muted'
                         }`}
                       />
                     ) : (
                       <Languages
                         className={`h-3.5 w-3.5 shrink-0 ${
-                          isActive ? 'text-duo-green' : 'text-duo-muted'
+                          isActive ? 'text-duo-blue' : 'text-duo-muted'
                         }`}
                       />
                     )}
@@ -597,7 +633,7 @@ export default function TranslatePage() {
                     e.stopPropagation();
                     setDeleteTarget(thread);
                   }}
-                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-duo-muted opacity-70 transition hover:bg-duo-red/10 hover:text-duo-red sm:opacity-0 sm:group-hover:opacity-100"
+                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[2px] text-duo-muted opacity-70 transition hover:bg-duo-red/10 hover:text-duo-red sm:opacity-0 sm:group-hover:opacity-100"
                   title="Hapus percakapan ini"
                   aria-label={`Hapus percakapan ${thread.title}`}
                 >
@@ -648,14 +684,14 @@ export default function TranslatePage() {
                 : 'Kalimat Inggrismu · Pilih yang Pas'}
             </span>
             {reply.grammarTag && (
-              <span className="rounded-md border border-duo-line bg-duo-card-sub px-2 py-0.5 text-[10px] font-medium text-duo-muted">
+              <span className="border border-duo-line bg-duo-card-sub px-2 py-0.5 text-[10px] font-medium text-duo-muted">
                 {reply.grammarTag}
               </span>
             )}
           </div>
 
           {reply.correctionTip && (
-            <div className="rounded-xl border border-duo-yellow/30 bg-duo-yellow/8 px-3 py-2 text-xs leading-relaxed text-duo-text">
+            <div className="border border-duo-yellow/30 bg-duo-yellow/8 px-3 py-2 text-xs leading-relaxed text-duo-text">
               <span className="font-semibold text-duo-yellow">Tips: </span>
               {reply.correctionTip}
             </div>
@@ -681,10 +717,10 @@ export default function TranslatePage() {
                       void handleChooseDialogOption(msg.id, opt.english);
                     }
                   }}
-                  className={`flex cursor-pointer items-start justify-between gap-2.5 rounded-xl border px-3 py-2.5 transition ${
+                  className={`flex cursor-pointer items-start justify-between gap-2.5 rounded-[2px] border px-3 py-2.5 transition ${
                     isSelected
                       ? 'border-duo-green/50 bg-duo-green/10'
-                      : 'border-duo-line bg-duo-card-sub hover:border-duo-line/90 hover:bg-white/[0.03]'
+                      : 'border-duo-line bg-duo-card-sub hover:border-duo-line-2 hover:bg-[#17242a]'
                   }`}
                 >
                   <div className="flex min-w-0 flex-1 items-start gap-2.5">
@@ -705,7 +741,7 @@ export default function TranslatePage() {
                           {opt.label}
                         </span>
                         {isSelected && (
-                          <span className="rounded bg-duo-green/15 px-1.5 py-0.2 text-[10px] font-semibold text-duo-green">
+                          <span className="border border-duo-green/35 bg-duo-green/12 px-1.5 py-0.2 text-[10px] font-semibold text-duo-green">
                             Dipakai di dialog
                           </span>
                         )}
@@ -725,17 +761,14 @@ export default function TranslatePage() {
                     className="flex shrink-0 items-center gap-1"
                     onClick={(e) => e.stopPropagation()}
                   >
-                    <button
-                      type="button"
-                      onClick={() =>
-                        speakBrowser(opt.english, profile.target_lang)
-                      }
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-duo-line bg-duo-bg text-duo-muted hover:text-duo-blue"
-                      title="Dengar pelafalan"
-                      aria-label="Dengar pelafalan"
-                    >
-                      <Volume2 className="h-3.5 w-3.5" />
-                    </button>
+                    <SmartAudioButton
+                      text={opt.english}
+                      targetLang={profile.target_lang}
+                      voice={userVoice}
+                      size="sm"
+                      showSlowToggle
+                      title="Dengar pelafalan (bisa dijeda)"
+                    />
                     <button
                       type="button"
                       disabled={optSaved || optSaving}
@@ -750,10 +783,10 @@ export default function TranslatePage() {
                           grammarTag: reply.grammarTag,
                         })
                       }
-                      className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold transition ${
+                      className={`inline-flex h-7 items-center gap-1 rounded-[2px] border px-2 text-[11px] font-semibold transition active:scale-[0.98] ${
                         optSaved
                           ? 'border-duo-green/35 bg-duo-green/10 text-duo-green'
-                          : 'border-duo-line bg-duo-bg text-duo-muted hover:border-duo-green/50 hover:text-duo-text'
+                          : 'border-duo-line bg-duo-bg text-duo-muted hover:border-duo-blue/50 hover:text-duo-text'
                       }`}
                       title="Simpan ke daftar Ulang"
                     >
@@ -801,7 +834,7 @@ export default function TranslatePage() {
                         grammarTag: reply.grammarTag,
                       })
                     }
-                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition ${
+                    className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-1 text-[11px] font-medium transition active:scale-[0.98] ${
                       kSaved
                         ? 'border-duo-green/35 bg-duo-green/10 text-duo-green'
                         : 'border-duo-line bg-duo-bg text-duo-text hover:border-duo-blue/50'
@@ -823,7 +856,7 @@ export default function TranslatePage() {
 
         {/* Part 2: Partner AI conversational reply */}
         {partnerEn && (
-          <div className="rounded-2xl rounded-tl-md border border-duo-blue/30 bg-[#191D24] px-4 py-3.5">
+          <div className="border border-duo-blue/35 bg-[#111e24] px-4 py-3.5">
             <div className="flex items-start justify-between gap-2.5">
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-duo-blue uppercase">
@@ -841,15 +874,15 @@ export default function TranslatePage() {
               </div>
 
               <div className="flex shrink-0 items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => speakBrowser(partnerEn, profile.target_lang)}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-duo-line bg-duo-bg/80 text-duo-blue transition hover:border-duo-blue/60"
-                  title="Dengar balasan Partner AI"
-                  aria-label="Dengar balasan Partner AI"
-                >
-                  <Volume2 className="h-4 w-4" />
-                </button>
+                <SmartAudioButton
+                  text={partnerEn}
+                  targetLang={profile.target_lang}
+                  voice={partnerVoice}
+                  size="sm"
+                  showSlowToggle
+                  className="h-8 w-8"
+                  title="Dengar balasan Partner AI (bisa dijeda)"
+                />
                 <button
                   type="button"
                   disabled={isPartnerSaved || isPartnerSaving}
@@ -863,10 +896,10 @@ export default function TranslatePage() {
                       grammarTag: reply.grammarTag || 'Daily Conversation',
                     })
                   }
-                  className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition ${
+                  className={`inline-flex h-8 w-8 items-center justify-center rounded-[2px] border transition active:scale-[0.96] ${
                     isPartnerSaved
                       ? 'border-duo-green/35 bg-duo-green/10 text-duo-green'
-                      : 'border-duo-line bg-duo-bg/80 text-duo-muted hover:border-duo-green/50 hover:text-duo-text'
+                      : 'border-duo-line bg-duo-bg/80 text-duo-muted hover:border-duo-blue/50 hover:text-duo-text'
                   }`}
                   title={
                     isPartnerSaved
@@ -906,7 +939,7 @@ export default function TranslatePage() {
               : 'Cara Bilang Natural'}
           </span>
           {reply.grammarTag && (
-            <span className="rounded-md border border-duo-line bg-duo-card-sub px-2 py-0.5 text-[10px] font-medium text-duo-muted">
+            <span className="border border-duo-line bg-duo-card-sub px-2 py-0.5 text-[10px] font-medium text-duo-muted">
               {reply.grammarTag}
             </span>
           )}
@@ -921,23 +954,14 @@ export default function TranslatePage() {
               <p className="mt-1 text-xs text-duo-muted">
                 {reply.indonesianMeaning}
               </p>
-              {reply.ipa && (
-                <span className="mt-1.5 inline-block rounded bg-duo-bg px-2 py-0.5 font-mono text-[11px] text-duo-blue">
-                  {reply.ipa}
-                </span>
-              )}
             </div>
-            <button
-              type="button"
-              onClick={() =>
-                speakBrowser(reply.naturalEnglish, profile.target_lang)
-              }
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-duo-line bg-duo-card-sub text-duo-blue transition hover:border-duo-blue/60"
-              title="Dengar pelafalan"
-              aria-label="Dengar kalimat utama"
-            >
-              <Volume2 className="h-4 w-4" />
-            </button>
+            <SmartAudioButton
+              text={reply.naturalEnglish}
+              targetLang={profile.target_lang}
+              size="md"
+              showSlowToggle
+              title="Dengar kalimat utama (bisa dijeda)"
+            />
           </div>
 
           <button
@@ -976,7 +1000,7 @@ export default function TranslatePage() {
               return (
                 <div
                   key={idx}
-                  className="flex items-start justify-between gap-2 rounded-xl border border-duo-line bg-duo-card-sub px-3 py-2.5"
+                  className="flex items-start justify-between gap-2 border border-duo-line bg-duo-card-sub px-3 py-2.5"
                 >
                   <div className="min-w-0 flex-1 text-xs">
                     <span className="font-semibold text-duo-blue">
@@ -992,17 +1016,13 @@ export default function TranslatePage() {
                     )}
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        speakBrowser(v.english, profile.target_lang)
-                      }
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-duo-line bg-duo-bg text-duo-muted hover:text-duo-blue"
-                      title="Dengar variasi"
-                      aria-label="Dengar variasi"
-                    >
-                      <Volume2 className="h-3.5 w-3.5" />
-                    </button>
+                    <SmartAudioButton
+                      text={v.english}
+                      targetLang={profile.target_lang}
+                      size="sm"
+                      showSlowToggle
+                      title="Dengar variasi (bisa dijeda)"
+                    />
                     <button
                       type="button"
                       disabled={vSaved || vSaving}
@@ -1016,10 +1036,10 @@ export default function TranslatePage() {
                           grammarTag: reply.grammarTag,
                         })
                       }
-                      className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold transition ${
+                      className={`inline-flex h-7 items-center gap-1 rounded-[2px] border px-2 text-[11px] font-semibold transition active:scale-[0.98] ${
                         vSaved
                           ? 'border-duo-green/35 bg-duo-green/10 text-duo-green'
-                          : 'border-duo-line bg-duo-bg text-duo-muted hover:border-duo-green/50 hover:text-duo-text'
+                          : 'border-duo-line bg-duo-bg text-duo-muted hover:border-duo-blue/50 hover:text-duo-text'
                       }`}
                       title="Simpan variasi ini juga"
                     >
@@ -1066,7 +1086,7 @@ export default function TranslatePage() {
                       grammarTag: reply.grammarTag,
                     })
                   }
-                  className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition ${
+                  className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-1 text-[11px] font-medium transition active:scale-[0.98] ${
                     kSaved
                       ? 'border-duo-green/35 bg-duo-green/10 text-duo-green'
                       : 'border-duo-line bg-duo-bg text-duo-text hover:border-duo-blue/50'
@@ -1105,12 +1125,12 @@ export default function TranslatePage() {
       {mobileDrawerOpen && (
         <>
           <div
-            className="fixed inset-0 z-[85] bg-black/65 backdrop-blur-xs lg:hidden"
+            className="fixed inset-0 z-[85] bg-black/75 lg:hidden"
             onClick={() => setMobileDrawerOpen(false)}
           />
           <aside
             aria-label="Riwayat Percakapan"
-            className="fixed top-0 bottom-0 left-0 z-[90] flex w-[285px] max-w-[85vw] flex-col border-r border-duo-line bg-duo-sidebar p-4 shadow-2xl lg:hidden"
+            className="fixed top-0 bottom-0 left-0 z-[90] flex w-[285px] max-w-[85vw] flex-col border-r border-duo-line bg-duo-sidebar p-4 lg:hidden"
           >
             {renderHistoryList(true)}
           </aside>
@@ -1120,19 +1140,19 @@ export default function TranslatePage() {
       {/* Main Chat Column */}
       <div className="flex min-w-0 flex-1 flex-col gap-3">
         {/* Compact Chat Header */}
-        <div className="duo-card flex flex-wrap items-center justify-between gap-2 px-3.5 py-3 sm:px-4">
+        <div className="duo-card-hero flex flex-wrap items-center justify-between gap-2 px-3.5 py-3 sm:px-4">
           <div className="flex min-w-0 items-center gap-2">
             {/* Mobile Riwayat Toggle */}
             <button
               type="button"
               onClick={() => setMobileDrawerOpen(true)}
-              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-duo-line bg-duo-card-sub px-2.5 text-xs font-semibold text-duo-text transition hover:border-duo-green/50 lg:hidden"
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[2px] border border-duo-line bg-duo-card-sub px-2.5 text-xs font-semibold text-duo-text transition hover:border-duo-blue/50 active:scale-[0.98] lg:hidden"
               title="Buka riwayat percakapan"
             >
               <PanelLeft className="h-3.5 w-3.5 text-duo-muted" />
               <span>Riwayat</span>
               {threads.length > 0 && (
-                <span className="rounded bg-duo-bg px-1.5 py-0.2 text-[10px] tabular-nums text-duo-muted">
+                <span className="bg-duo-bg px-1.5 py-0.2 font-mono text-[10px] tabular-nums text-duo-muted">
                   {threads.length}
                 </span>
               )}
@@ -1143,13 +1163,13 @@ export default function TranslatePage() {
               <button
                 type="button"
                 onClick={() => setDesktopRailOpen(true)}
-                className="hidden h-8 shrink-0 items-center gap-1.5 rounded-lg border border-duo-line bg-duo-card-sub px-2.5 text-xs font-semibold text-duo-text transition hover:border-duo-green/50 lg:inline-flex"
+                className="hidden h-8 shrink-0 items-center gap-1.5 rounded-[2px] border border-duo-line bg-duo-card-sub px-2.5 text-xs font-semibold text-duo-text transition hover:border-duo-blue/50 active:scale-[0.98] lg:inline-flex"
                 title="Tampilkan riwayat percakapan"
               >
                 <PanelLeft className="h-3.5 w-3.5 text-duo-muted" />
                 <span>Riwayat</span>
                 {threads.length > 0 && (
-                  <span className="rounded bg-duo-bg px-1.5 py-0.2 text-[10px] tabular-nums text-duo-muted">
+                  <span className="bg-duo-bg px-1.5 py-0.2 font-mono text-[10px] tabular-nums text-duo-muted">
                     {threads.length}
                   </span>
                 )}
@@ -1163,7 +1183,7 @@ export default function TranslatePage() {
                 </h1>
                 {activeThread && (
                   <span
-                    className={`shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
+                    className={`shrink-0 border px-1.5 py-0.5 text-[10px] font-semibold ${
                       activeMode === 'dialog'
                         ? 'border-duo-blue/35 bg-duo-blue/10 text-duo-blue'
                         : 'border-duo-line bg-duo-card-sub text-duo-muted'
@@ -1187,7 +1207,7 @@ export default function TranslatePage() {
                 <button
                   type="button"
                   onClick={() => setShowPartnerIndo((v) => !v)}
-                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-duo-line bg-duo-card-sub px-2 text-xs font-medium text-duo-muted transition hover:text-duo-text"
+                  className="inline-flex h-8 items-center gap-1 rounded-[2px] border border-duo-line bg-duo-card-sub px-2 text-xs font-medium text-duo-muted transition hover:border-duo-line-2 hover:text-duo-text active:scale-[0.98]"
                   title={
                     showPartnerIndo
                       ? 'Sembunyikan terjemahan balasan AI'
@@ -1205,11 +1225,11 @@ export default function TranslatePage() {
                 <button
                   type="button"
                   onClick={() => openDialogModal('practice')}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-duo-green/40 bg-duo-green/12 px-2.5 text-xs font-semibold text-duo-green transition hover:bg-duo-green/20"
-                  title="Selesai & coba latihan percakapan 2 orang"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[2px] border border-duo-blue/45 bg-duo-blue/12 px-2.5 text-xs font-semibold text-duo-blue transition hover:bg-duo-blue/20 active:scale-[0.98]"
+                  title="Call langsung dengan Partner AI sesuai dialog ini"
                 >
-                  <Play className="h-3.5 w-3.5 fill-current" />
-                  <span>Coba Percakapan</span>
+                  <Phone className="h-3.5 w-3.5" />
+                  <span>Call Percakapan</span>
                 </button>
               </>
             )}
@@ -1218,7 +1238,7 @@ export default function TranslatePage() {
               type="button"
               disabled={sending}
               onClick={() => handleNewChat()}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-duo-line bg-duo-card-sub px-2.5 text-xs font-semibold text-duo-text transition hover:border-duo-green/50 hover:text-duo-green"
+              className="inline-flex h-8 items-center gap-1.5 rounded-[2px] border border-duo-line bg-duo-card-sub px-2.5 text-xs font-semibold text-duo-text transition hover:border-duo-blue/50 hover:text-duo-blue active:scale-[0.98]"
               title="Mulai percakapan baru"
             >
               <SquarePen className="h-3.5 w-3.5" />
@@ -1230,7 +1250,7 @@ export default function TranslatePage() {
                 type="button"
                 disabled={sending}
                 onClick={() => setDeleteTarget(activeThread)}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-duo-line text-duo-muted transition hover:border-duo-red/50 hover:text-duo-red"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-[2px] border border-duo-line text-duo-muted transition hover:border-duo-red/50 hover:text-duo-red active:scale-[0.96]"
                 title="Hapus percakapan ini"
                 aria-label="Hapus percakapan ini"
               >
@@ -1244,19 +1264,19 @@ export default function TranslatePage() {
         <div className="flex-1 space-y-3 overflow-y-auto pb-2">
           {loading || loadingThread ? (
             <div className="space-y-3 py-4">
-              <div className="ml-auto h-11 w-48 animate-pulse rounded-2xl bg-duo-card" />
-              <div className="h-36 w-full animate-pulse rounded-2xl bg-duo-card" />
+              <div className="ml-auto h-11 w-48 animate-pulse bg-duo-card" />
+              <div className="h-36 w-full animate-pulse bg-duo-card" />
             </div>
           ) : messages.length === 0 ? (
             <div className="duo-card p-5 text-center sm:p-7">
               {/* Clean 2-Mode Toggle (Terjemah vs Dialog AI) */}
-              <div className="mx-auto inline-flex rounded-xl border border-duo-line bg-duo-bg p-1">
+              <div className="mx-auto inline-flex border border-duo-line bg-duo-bg p-1">
                 <button
                   type="button"
                   onClick={() => setActiveMode('dialog')}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                  className={`inline-flex items-center gap-1.5 rounded-[2px] px-3.5 py-1.5 text-xs font-semibold transition active:scale-[0.98] ${
                     activeMode === 'dialog'
-                      ? 'bg-duo-green/15 text-duo-green'
+                      ? 'bg-duo-blue/15 text-duo-blue'
                       : 'text-duo-muted hover:text-duo-text'
                   }`}
                 >
@@ -1266,9 +1286,9 @@ export default function TranslatePage() {
                 <button
                   type="button"
                   onClick={() => setActiveMode('translate')}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                  className={`inline-flex items-center gap-1.5 rounded-[2px] px-3.5 py-1.5 text-xs font-semibold transition active:scale-[0.98] ${
                     activeMode === 'translate'
-                      ? 'bg-duo-green/15 text-duo-green'
+                      ? 'bg-duo-blue/15 text-duo-blue'
                       : 'text-duo-muted hover:text-duo-text'
                   }`}
                 >
@@ -1306,7 +1326,7 @@ export default function TranslatePage() {
                     type="button"
                     disabled={sending}
                     onClick={() => void sendText(sample)}
-                    className="rounded-xl border border-duo-line bg-duo-card-sub px-3 py-2 text-xs font-medium text-duo-text transition hover:border-duo-green/50 hover:bg-duo-green/8"
+                    className="rounded-[2px] border border-duo-line bg-duo-card-sub px-3 py-2 text-xs font-medium text-duo-text transition hover:border-duo-blue/50 hover:bg-duo-blue/10 active:scale-[0.98]"
                   >
                     “{sample}”
                   </button>
@@ -1318,7 +1338,7 @@ export default function TranslatePage() {
               if (msg.role === 'user') {
                 return (
                   <div key={msg.id} className="flex justify-end">
-                    <div className="max-w-[85%] rounded-2xl rounded-br-md border border-duo-line bg-[#232328] px-4 py-2.5 text-sm text-duo-text">
+                    <div className="max-w-[85%] border border-duo-line-2 bg-[#162329] px-4 py-2.5 text-sm text-duo-text">
                       {msg.text}
                     </div>
                   </div>
@@ -1339,7 +1359,7 @@ export default function TranslatePage() {
 
           {hasDialogTurns && !sending && (
             <div
-              className={`flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border px-4 py-3 ${
+              className={`flex flex-wrap items-center justify-between gap-2.5 border px-4 py-3 ${
                 latestDialogClosed
                   ? 'border-duo-green/45 bg-duo-green/10'
                   : 'border-duo-line bg-duo-card-sub'
@@ -1359,7 +1379,7 @@ export default function TranslatePage() {
                 <button
                   type="button"
                   onClick={() => openDialogModal('script')}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-duo-line bg-duo-bg px-2.5 text-xs font-semibold text-duo-muted transition hover:text-duo-text"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[2px] border border-duo-line bg-duo-bg px-2.5 text-xs font-semibold text-duo-muted transition hover:border-duo-line-2 hover:text-duo-text active:scale-[0.98]"
                 >
                   <ScrollText className="h-3.5 w-3.5" />
                   <span>Naskah</span>
@@ -1367,10 +1387,10 @@ export default function TranslatePage() {
                 <button
                   type="button"
                   onClick={() => openDialogModal('practice')}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-duo-green px-3 text-xs font-semibold text-white transition hover:bg-duo-green-dark"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[2px] bg-[#75b7c5] px-3 text-xs font-semibold text-[#0c1316] transition hover:bg-[#8ac7d4] active:scale-[0.98]"
                 >
-                  <Play className="h-3.5 w-3.5 fill-current" />
-                  <span>Selesai & Coba Percakapan</span>
+                  <Phone className="h-3.5 w-3.5" />
+                  <span>Selesai &amp; Call Percakapan</span>
                 </button>
               </div>
             </div>
@@ -1378,7 +1398,7 @@ export default function TranslatePage() {
 
           {sending && (
             <div className="duo-card flex items-center gap-2.5 p-4 text-xs text-duo-muted">
-              <span className="h-4 w-4 animate-spin rounded-full border-2 border-duo-line border-t-duo-green" />
+              <span className="h-4 w-4 animate-spin rounded-full border-2 border-duo-line border-t-duo-blue" />
               <span>
                 {activeMode === 'dialog'
                   ? 'Menyusun kalimat naturalmu & menyiapkan balasan Partner AI...'
@@ -1392,7 +1412,7 @@ export default function TranslatePage() {
         {/* Bottom Chat Input */}
         <form
           onSubmit={handleFormSubmit}
-          className="sticky bottom-16 z-20 flex items-end gap-2 rounded-2xl border border-duo-line bg-duo-card p-2 shadow-lg lg:bottom-4"
+          className="sticky bottom-16 z-20 flex items-end gap-2 border border-duo-line bg-duo-card p-2 lg:bottom-4"
         >
           <textarea
             ref={inputRef}

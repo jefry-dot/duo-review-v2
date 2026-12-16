@@ -77,8 +77,8 @@ export function DuolingoJournalStrip({
 
       {loading && logs.length === 0 ? (
         <div className="space-y-2">
-          <div className="h-11 animate-pulse rounded-xl border border-duo-line bg-duo-card" />
-          <div className="h-11 animate-pulse rounded-xl border border-duo-line bg-duo-card" />
+          <div className="h-11 animate-pulse border border-duo-line bg-duo-card" />
+          <div className="h-11 animate-pulse border border-duo-line bg-duo-card" />
         </div>
       ) : (
         <div className="space-y-1.5">
@@ -92,10 +92,10 @@ export function DuolingoJournalStrip({
                 key={log.id}
                 type="button"
                 onClick={() => onSelectLog(log.id)}
-                className="flex w-full items-center justify-between gap-2.5 rounded-xl border border-duo-line bg-duo-card px-3.5 py-2.5 text-left transition hover:border-duo-blue/50 hover:bg-duo-card-sub"
+                className="flex w-full items-center justify-between gap-2.5 rounded-[2px] border border-duo-line bg-duo-card px-3.5 py-2.5 text-left transition hover:border-duo-blue/50 hover:bg-duo-card-sub active:scale-[0.99]"
               >
                 <div className="flex min-w-0 items-center gap-2 text-xs">
-                  <span className="shrink-0 font-semibold text-duo-muted tabular-nums">
+                  <span className="shrink-0 font-mono font-semibold text-duo-muted tabular-nums">
                     {formatShortDate(log.log_date)}
                   </span>
                   <span className="text-duo-line">·</span>
@@ -105,11 +105,11 @@ export function DuolingoJournalStrip({
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1.5">
-                  <span className="rounded-md border border-duo-line bg-duo-card-sub px-2 py-0.5 text-[10px] font-semibold text-duo-muted">
+                  <span className="border border-duo-line bg-duo-card-sub px-2 py-0.5 text-[10px] font-semibold text-duo-muted">
                     {getWordPillLabel(log)}
                   </span>
                   {mistakeCount > 0 && (
-                    <span className="rounded-md border border-duo-red/30 bg-duo-red/12 px-2 py-0.5 text-[10px] font-semibold text-duo-red">
+                    <span className="border border-duo-red/30 bg-duo-red/12 px-2 py-0.5 text-[10px] font-semibold text-duo-red">
                       {mistakeCount} salah
                     </span>
                   )}

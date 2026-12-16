@@ -3,7 +3,7 @@
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Camera, LayoutGrid, Mic, Volume2, Zap } from 'lucide-react';
+import { Camera, LayoutGrid, Mic, Zap } from 'lucide-react';
 import { useAppContext } from '@/components/providers/AppContext';
 import { useToast } from '@/components/providers/ToastProvider';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
@@ -13,7 +13,17 @@ import { DuolingoLogDrawer } from '@/components/duolingo/DuolingoLogDrawer';
 import { WordBankTray } from '@/components/review/WordBankTray';
 import { FeedbackBox } from '@/components/review/FeedbackBox';
 import { WordMatchModal } from '@/components/review/WordMatchModal';
-import { playSoundFx, speakBrowser } from '@/lib/audio-fx';
+import {
+  SmartAudioButton,
+  SmartAudioPlayerBar,
+} from '@/components/ui/SmartAudioButton';
+import {
+  playSmartAudio,
+  playSoundFx,
+  prefetchSmartAudio,
+  stopAllSmartAudio,
+  toggleSmartAudio,
+} from '@/lib/audio-fx';
 import { normText, shuffleArray } from '@/lib/sm2';
 import {
   todayDateString,
@@ -175,14 +185,39 @@ function ReviewPageContent() {
 
   const currentQuestion = queue[index] || null;
 
+  // Stop any playing audio when changing question or leaving session, and prefetch upcoming TTS
+  useEffect(() => {
+    stopAllSmartAudio();
+    if (phase !== 'session') return;
+
+    const upcoming = queue.slice(index, index + 2);
+    for (const q of upcoming) {
+      if (q.type === 'listen') {
+        prefetchSmartAudio({
+          text: q.audio || q.word,
+          targetLang: profile.target_lang,
+        });
+      } else if (q.word) {
+        prefetchSmartAudio({
+          text: q.word,
+          targetLang: profile.target_lang,
+        });
+      }
+    }
+
+    return () => {
+      stopAllSmartAudio();
+    };
+  }, [phase, index, queue, profile.target_lang]);
+
   useEffect(() => {
     if (phase === 'session' && currentQuestion?.type === 'listen' && !answered) {
       const t = window.setTimeout(() => {
-        speakBrowser(
-          currentQuestion.audio || currentQuestion.word,
-          profile.target_lang
-        );
-      }, 300);
+        void playSmartAudio({
+          text: currentQuestion.audio || currentQuestion.word,
+          targetLang: profile.target_lang,
+        });
+      }, 250);
       return () => window.clearTimeout(t);
     }
   }, [phase, currentQuestion, answered, profile.target_lang]);
@@ -263,9 +298,6 @@ function ReviewPageContent() {
       else setWrongCount((w) => w + 1);
     }
     playSoundFx(ok ? 'correct' : 'wrong');
-    if (q.type !== 'listen') {
-      speakBrowser(q.word, profile.target_lang);
-    }
   };
 
   const handleOptionSelect = (optIdx: number) => {
@@ -413,17 +445,23 @@ function ReviewPageContent() {
       const key = e.key;
       const q = st.currentQuestion;
 
-      // R or Space replays audio via free browser Web Speech API
+      // R toggles Play/Pause via Gemini TTS (cached locally)
       if (key === 'r' || key === 'R') {
         e.preventDefault();
-        speakBrowser(q.audio || q.word, st.targetLang);
+        void toggleSmartAudio({
+          text: q.audio || q.word,
+          targetLang: st.targetLang,
+        });
         return;
       }
 
       if (!st.answered) {
         if (key === ' ' && q.type === 'listen') {
           e.preventDefault();
-          speakBrowser(q.audio || q.word, st.targetLang);
+          void toggleSmartAudio({
+            text: q.audio || q.word,
+            targetLang: st.targetLang,
+          });
           return;
         }
         // Multiple-choice keys 1..4
@@ -489,15 +527,15 @@ function ReviewPageContent() {
   const getQuestionTitle = (q: ReviewQuestion) => {
     const t = profile.target_lang;
     if (q.type === 'listen' && q.options.length > 0 && q.tokens.length === 0) {
-      return '🔊 Dengarkan audio & pilih artinya';
+      return 'Dengarkan audio & pilih artinya';
     }
     const map: Record<string, string> = {
       mc_meaning: 'Apa arti kata ini?',
       mc_reverse: `Pilih kata ${t} yang tepat`,
-      assemble: `🧩 Susun balok kata dalam ${t}`,
-      listen: '🔊 Dengarkan & susun kalimatnya',
-      cloze: '✏️ Lengkapi kalimat rumpang ini',
-      translate: `✍️ Terjemahkan ke ${t}`,
+      assemble: `Susun balok kata dalam ${t}`,
+      listen: 'Dengarkan & susun kalimatnya',
+      cloze: 'Lengkapi kalimat rumpang ini',
+      translate: `Terjemahkan ke ${t}`,
       type_word: `Ketik kata dalam ${t}`,
     };
     return map[q.type] || 'Soal Review';
@@ -530,20 +568,23 @@ function ReviewPageContent() {
 
     return (
       <div className="duo-card p-8 text-center animate-fade-in">
-        <div className="text-6xl">🎉</div>
-        <h1 className="mt-3 text-2xl font-black text-duo-text">
-          Sesi Review Selesai!
+        <div className="mx-auto inline-flex h-12 w-12 items-center justify-center border border-duo-green/40 bg-duo-green/12 text-lg font-bold text-duo-green">
+          {pct}%
+        </div>
+        <h1 className="mt-3 text-xl font-bold text-duo-text">
+          Sesi Review Selesai
         </h1>
-        <p className="mt-3 text-base leading-relaxed text-duo-muted">
-          <b className="text-duo-text">{total} kata</b> telah kamu review!
-          <br />✅ <b className="text-duo-green">{correctCount} benar</b> · ❌{' '}
+        <p className="mt-2.5 text-sm leading-relaxed text-duo-muted">
+          <b className="text-duo-text">{total} kata</b> telah kamu review
+          <br />
+          <b className="text-duo-green">{correctCount} benar</b> ·{' '}
           <b className="text-duo-red">{wrongCount} perlu diulang</b>
           <br />
           Akurasi sesi ini:{' '}
           <b className="text-duo-blue">{pct}%</b>
         </p>
 
-        <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-center">
+        <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
           <button
             type="button"
             onClick={() => {
@@ -559,7 +600,7 @@ function ReviewPageContent() {
             onClick={() => void startSession('practice')}
             className="duo-btn duo-btn-blue sm:min-w-[170px]"
           >
-            ⚡ Ulang {advancedMode ? 'Lagi' : '8 Kata Lagi'}
+            <Zap className="h-4 w-4" /> Ulang {advancedMode ? 'Lagi' : '8 Kata Lagi'}
           </button>
           <Link
             href={
@@ -569,7 +610,7 @@ function ReviewPageContent() {
             }
             className="duo-btn duo-btn-ghost sm:min-w-[170px]"
           >
-            <Mic className="h-4 w-4 text-duo-green" /> Latih Ucap
+            <Mic className="h-4 w-4 text-duo-blue" /> Latih Ucap
           </Link>
         </div>
       </div>
@@ -583,13 +624,13 @@ function ReviewPageContent() {
       <div className="space-y-4 animate-fade-in">
         {/* Progress Bar */}
         <div className="flex items-center gap-3">
-          <div className="h-3 flex-1 overflow-hidden rounded-full bg-duo-line">
+          <div className="h-1.5 flex-1 overflow-hidden bg-duo-line">
             <div
-              className="h-full rounded-full bg-duo-green transition-all duration-300"
+              className="h-full bg-duo-blue transition-all duration-300"
               style={{ width: `${pct}%` }}
             />
           </div>
-          <span className="text-xs font-extrabold text-duo-muted">
+          <span className="font-mono text-xs font-semibold tabular-nums text-duo-muted">
             {index + 1} / {queue.length}
           </span>
         </div>
@@ -599,42 +640,42 @@ function ReviewPageContent() {
           <div className="mb-3 flex flex-wrap items-center gap-2 text-xs font-semibold text-duo-muted">
             <span className="tracking-wide uppercase">{getQuestionTitle(currentQuestion)}</span>
             {currentQuestion.difficultyLevel && (
-              <span className="rounded-md border border-duo-line bg-duo-card-sub px-2 py-0.5 text-[11px] font-semibold text-duo-text">
+              <span className="border border-duo-line bg-duo-card-sub px-2 py-0.5 text-[11px] font-semibold text-duo-text">
                 {LEVEL_LABELS[currentQuestion.difficultyLevel]}
               </span>
             )}
             {activeLogTitle && (
-              <span className="rounded-md border border-duo-green/35 bg-duo-green/10 px-2 py-0.5 text-[11px] font-semibold text-duo-green">
+              <span className="border border-duo-green/35 bg-duo-green/10 px-2 py-0.5 text-[11px] font-semibold text-duo-green">
                 {activeLogTitle}
               </span>
             )}
             {currentQuestion.comboWord && (
-              <span className="rounded-md border border-duo-yellow/35 bg-duo-yellow/12 px-2 py-0.5 text-[11px] font-semibold text-duo-yellow">
+              <span className="border border-duo-yellow/35 bg-duo-yellow/12 px-2 py-0.5 text-[11px] font-semibold text-duo-yellow">
                 Gabungkan: {currentQuestion.word} + {currentQuestion.comboWord}
               </span>
             )}
             {advancedMode && sessionMode === 'rescue' && (
-              <span className="rounded-md bg-duo-yellow/20 px-2 py-0.5 text-[10px] text-duo-yellow normal-case">
-                🚑 5-Minute Rescue
+              <span className="border border-duo-yellow/35 bg-duo-yellow/12 px-2 py-0.5 text-[10px] text-duo-yellow normal-case">
+                5-Minute Rescue
               </span>
             )}
             {currentQuestion.practice && (
-              <span className="rounded-md bg-duo-blue px-2 py-0.5 text-[10px] text-white normal-case">
-                ⚡ Latihan Bebas
+              <span className="border border-duo-blue/40 bg-duo-blue/15 px-2 py-0.5 text-[10px] font-semibold text-duo-blue normal-case">
+                Latihan Bebas
               </span>
             )}
             {advancedMode && currentQuestion.cached ? (
-              <span className="rounded-md border border-duo-green/50 bg-duo-green/12 px-2 py-0.5 text-[10px] text-duo-green normal-case">
-                ⚡ Bank Soal
+              <span className="border border-duo-green/40 bg-duo-green/12 px-2 py-0.5 text-[10px] text-duo-green normal-case">
+                Bank Soal
               </span>
             ) : advancedMode && currentQuestion.ai ? (
-              <span className="rounded-md border border-duo-blue/40 bg-duo-blue/15 px-2 py-0.5 text-[10px] text-duo-blue normal-case">
-                ✨ AI
+              <span className="border border-duo-blue/40 bg-duo-blue/15 px-2 py-0.5 text-[10px] text-duo-blue normal-case">
+                AI
               </span>
             ) : null}
             {currentQuestion.retry && (
-              <span className="rounded-md bg-duo-yellow/20 px-2 py-0.5 text-[10px] text-duo-yellow normal-case">
-                🔁 Pengulangan
+              <span className="border border-duo-yellow/35 bg-duo-yellow/12 px-2 py-0.5 text-[10px] text-duo-yellow normal-case">
+                Pengulangan
               </span>
             )}
           </div>
@@ -646,25 +687,26 @@ function ReviewPageContent() {
                 <span className="text-2xl font-bold text-duo-text sm:text-3xl">
                   {currentQuestion.prompt}
                 </span>
-                {currentQuestion.ipa_phonetics && (
-                  <span className="rounded-lg bg-duo-bg px-2.5 py-1 font-mono text-sm text-duo-blue">
-                    {currentQuestion.ipa_phonetics}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  onClick={() =>
-                    speakBrowser(currentQuestion.word, profile.target_lang)
-                  }
-                  className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-duo-blue/35 bg-duo-blue/15 text-duo-blue transition active:scale-95"
+                <SmartAudioButton
+                  text={currentQuestion.word}
+                  targetLang={profile.target_lang}
+                  size="md"
+                  showSlowToggle
                   title="Dengar pelafalan"
-                >
-                  <Volume2 className="h-5 w-5" />
-                </button>
+                />
               </div>
               {currentQuestion.contextSentence && (
-                <div className="rounded-xl border border-duo-line bg-duo-card-sub px-3.5 py-2.5 text-sm leading-relaxed text-duo-text/90">
-                  “{renderHighlightedContext(currentQuestion.contextSentence, currentQuestion.word)}”
+                <div className="flex items-start justify-between gap-2.5 border border-duo-line bg-duo-card-sub px-3.5 py-2.5 text-sm leading-relaxed text-duo-text/90">
+                  <span>
+                    “{renderHighlightedContext(currentQuestion.contextSentence, currentQuestion.word)}”
+                  </span>
+                  <SmartAudioButton
+                    text={currentQuestion.contextSentence}
+                    targetLang={profile.target_lang}
+                    size="sm"
+                    showSlowToggle
+                    title="Dengar kalimat contoh"
+                  />
                 </div>
               )}
             </div>
@@ -672,31 +714,24 @@ function ReviewPageContent() {
 
           {(currentQuestion.type === 'mc_reverse' ||
             currentQuestion.type === 'type_word') && (
-            <div className="my-3 text-2xl font-black text-duo-text">
+            <div className="my-3 text-2xl font-bold text-duo-text">
               {currentQuestion.prompt}
             </div>
           )}
 
           {currentQuestion.type === 'listen' && (
-            <div className="my-5 text-center">
-              <button
-                type="button"
-                onClick={() =>
-                  speakBrowser(
-                    currentQuestion.audio || currentQuestion.word,
-                    profile.target_lang
-                  )
-                }
-                className="mx-auto inline-flex h-20 w-28 items-center justify-center rounded-2xl bg-duo-blue text-white shadow-lg transition hover:brightness-110 active:scale-95"
-              >
-                <Volume2 className="h-10 w-10" />
-              </button>
-              <div className="mt-2 text-xs font-bold text-duo-muted">
+            <div className="my-4 space-y-2.5">
+              <SmartAudioPlayerBar
+                text={currentQuestion.audio || currentQuestion.word}
+                targetLang={profile.target_lang}
+                playLabel="Putar Audio"
+              />
+              <div className="text-xs text-duo-muted">
                 {currentQuestion.options.length > 0 &&
                 currentQuestion.tokens.length === 0 &&
                 currentQuestion.prompt
                   ? currentQuestion.prompt
-                  : 'Ketuk tombol speaker untuk mendengarkan ulang'}
+                  : 'Bisa dijeda, digeser durasinya, atau dipelankan ke 0.8x (Spasi = Putar/Jeda)'}
               </div>
             </div>
           )}
@@ -717,7 +752,7 @@ function ReviewPageContent() {
               </div>
               {currentQuestion.hint && (
                 <div className="text-sm text-duo-muted">
-                  💡 {currentQuestion.hint}
+                  <span className="font-semibold text-duo-blue">Petunjuk:</span> {currentQuestion.hint}
                 </div>
               )}
             </div>
@@ -759,15 +794,15 @@ function ReviewPageContent() {
                     type="button"
                     disabled={answered}
                     onClick={() => handleOptionSelect(idx)}
-                    className={`flex w-full items-center gap-3 rounded-xl border-2 px-4 py-3 text-left text-base font-bold transition ${
+                    className={`flex w-full items-center gap-3 rounded-[2px] border px-4 py-3 text-left text-base font-semibold transition active:scale-[0.99] ${
                       isRightOpt
                         ? 'border-duo-green bg-duo-green/15 text-duo-text'
                         : isWrongPick
                           ? 'border-duo-red bg-duo-red/15 text-duo-text'
-                          : 'border-duo-line bg-duo-bg text-duo-text hover:border-duo-blue/60 active:bg-duo-card-sub'
+                          : 'border-duo-line bg-duo-card-sub text-duo-text hover:border-duo-blue/60 hover:bg-[#17242a]'
                     }`}
                   >
-                    <kbd className="hidden h-6 w-6 shrink-0 items-center justify-center rounded-md border border-duo-line bg-duo-card-sub text-xs font-black text-duo-muted sm:inline-flex">
+                    <kbd className="hidden h-6 w-6 shrink-0 items-center justify-center rounded-[2px] border border-duo-line bg-duo-bg font-mono text-xs font-semibold text-duo-muted sm:inline-flex">
                       {idx + 1}
                     </kbd>
                     <span>{opt}</span>
@@ -848,11 +883,11 @@ function ReviewPageContent() {
 
         <div className="hidden items-center justify-center gap-4 text-[11px] font-medium text-duo-muted sm:flex">
           <span>
-            <kbd className="rounded border border-duo-line bg-duo-card-sub px-1.5 py-0.5">1–4</kbd>{' '}
+            <kbd className="rounded-[2px] border border-duo-line bg-duo-card-sub px-1.5 py-0.5 font-mono">1–4</kbd>{' '}
             {advancedMode ? 'Pilih / Nilai SM-2' : 'Pilih Jawaban'}
           </span>
-          <span><kbd className="rounded border border-duo-line bg-duo-card-sub px-1.5 py-0.5">Enter</kbd> Lanjut / Oke</span>
-          <span><kbd className="rounded border border-duo-line bg-duo-card-sub px-1.5 py-0.5">R</kbd> Putar Ulang Audio</span>
+          <span><kbd className="rounded-[2px] border border-duo-line bg-duo-card-sub px-1.5 py-0.5 font-mono">Enter</kbd> Lanjut / Oke</span>
+          <span><kbd className="rounded-[2px] border border-duo-line bg-duo-card-sub px-1.5 py-0.5 font-mono">R</kbd> Putar Ulang Audio</span>
         </div>
 
         <button
@@ -992,10 +1027,17 @@ function ReviewPageContent() {
     return (
       <div className="space-y-4 animate-fade-in">
         {!loadingSummary && totalWords === 0 ? (
-          <div className="duo-card p-6 sm:p-8">
+          <div className="duo-card-hero p-6 sm:p-8">
             <div className="text-center">
-              <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-duo-line bg-duo-card-sub text-duo-green">
-                <Camera className="h-5 w-5" />
+              <div className="mx-auto inline-flex border border-duo-line-2 bg-duo-bg p-1">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/logo.png"
+                  alt="Duo-Review"
+                  width={48}
+                  height={48}
+                  className="h-12 w-12 object-cover"
+                />
               </div>
               <h1 className="mt-4 text-xl font-bold tracking-tight text-duo-text">
                 Baru selesai main Duolingo?
@@ -1037,12 +1079,12 @@ function ReviewPageContent() {
           </div>
         ) : (
           <>
-            <div className="duo-card p-6 text-center sm:p-8">
-              <div className="text-[11px] font-semibold tracking-wider text-duo-muted uppercase">
+            <div className="duo-card-hero p-6 text-center sm:p-8">
+              <div className="inline-flex items-center gap-2 border border-duo-blue/35 bg-duo-blue/10 px-2.5 py-0.5 text-[11px] font-semibold tracking-wider text-duo-blue uppercase">
                 {dueToday > 0 ? 'Siap diulang hari ini' : 'Antrean hari ini beres'}
               </div>
 
-              <div className="my-2.5 text-5xl font-bold tracking-tight text-duo-text tabular-nums sm:text-6xl">
+              <div className="my-3 bg-gradient-to-b from-white via-[#eef8fa] to-[#87cad8] bg-clip-text font-mono text-6xl font-bold tracking-tight text-transparent tabular-nums sm:text-7xl">
                 {loadingSummary ? '–' : dueToday === 0 ? '0' : dueToday}
               </div>
 
@@ -1051,8 +1093,38 @@ function ReviewPageContent() {
                   ? 'Menyiapkan kartumu...'
                   : dueToday === 0
                     ? `Semua ${totalWords} katamu aman hari ini. Mau ulang santai atau setor SS baru?`
-                    : `${totalWords} total kata · ${summary?.mature ?? 0} sudah hafal kuat`}
+                    : 'Sesi singkat ±2 menit untuk menjaga ingatan tetap tajam.'}
               </p>
+
+              {/* Crisp 3-Stat Architectural Strip */}
+              {!loadingSummary && (
+                <div className="mx-auto mt-5 grid max-w-md grid-cols-3 divide-x divide-duo-line border border-duo-line bg-duo-card-sub/90">
+                  <div className="px-2 py-2.5">
+                    <div className="font-mono text-base font-bold text-duo-text tabular-nums">
+                      {totalWords}
+                    </div>
+                    <div className="text-[10px] font-medium tracking-wider text-duo-muted uppercase">
+                      Total Kata
+                    </div>
+                  </div>
+                  <div className="px-2 py-2.5">
+                    <div className="font-mono text-base font-bold text-duo-green tabular-nums">
+                      {summary?.mature ?? 0}
+                    </div>
+                    <div className="text-[10px] font-medium tracking-wider text-duo-muted uppercase">
+                      Hafal Kuat
+                    </div>
+                  </div>
+                  <div className="px-2 py-2.5">
+                    <div className="font-mono text-base font-bold text-duo-blue tabular-nums">
+                      {summary?.reviewsToday ?? 0}
+                    </div>
+                    <div className="text-[10px] font-medium tracking-wider text-duo-muted uppercase">
+                      Diulang Hari Ini
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <div className="mx-auto mt-6 flex max-w-md flex-col gap-2.5">
                 {dueToday > 0 ? (
@@ -1082,7 +1154,7 @@ function ReviewPageContent() {
                   onClick={() => setWordMatchOpen(true)}
                   className="duo-btn duo-btn-secondary w-full text-xs"
                 >
-                  <LayoutGrid className="h-4 w-4 text-duo-green" />
+                  <LayoutGrid className="h-4 w-4 text-duo-blue" />
                   Cocokkan Kata (Latihan Kata per Kata)
                 </button>
 
@@ -1098,7 +1170,7 @@ function ReviewPageContent() {
                     href="/speaking"
                     className="duo-btn duo-btn-ghost w-full text-xs"
                   >
-                    <Mic className="h-4 w-4 text-duo-green" /> Latih Ucap
+                    <Mic className="h-4 w-4 text-duo-blue" /> Latih Ucap
                   </Link>
                 </div>
 
@@ -1155,18 +1227,18 @@ function ReviewPageContent() {
 
   return (
     <div className="space-y-4 animate-fade-in">
-      <div className="duo-card p-6 text-center sm:p-8">
-        <div className="inline-flex items-center gap-2 rounded-full border border-duo-blue/35 bg-duo-blue/12 px-3 py-1 text-xs font-extrabold text-duo-blue">
+      <div className="duo-card-hero p-6 text-center sm:p-8">
+        <div className="inline-flex items-center gap-2 border border-duo-blue/35 bg-duo-blue/12 px-3 py-1 text-xs font-semibold text-duo-blue">
           <span>Bahasa Aktif: {profile.target_lang}</span>
           <span>·</span>
           <span>CEFR {profile.cefr_level}</span>
         </div>
 
-        <div className="mt-4 text-xs font-extrabold tracking-widest text-duo-muted uppercase">
+        <div className="mt-4 text-xs font-semibold tracking-widest text-duo-muted uppercase">
           KATA PERLU DIREVIEW HARI INI
         </div>
 
-        <div className="my-2 text-6xl font-black text-duo-green tabular-nums">
+        <div className="my-2 text-6xl font-bold text-duo-text tabular-nums">
           {loadingSummary ? '–' : dueToday}
         </div>
 
@@ -1279,27 +1351,27 @@ function ReviewPageContent() {
             )}
           </div>
           <div className="mt-3 grid grid-cols-3 gap-2.5 text-center">
-            <div className="rounded-xl border border-duo-green/35 bg-duo-green/10 p-3">
-              <div className="text-2xl font-black text-duo-green tabular-nums">
+            <div className="border border-duo-green/35 bg-duo-green/10 p-3">
+              <div className="text-2xl font-bold text-duo-green tabular-nums">
                 {summary.memoryRadar.stable}
               </div>
-              <div className="text-[11px] font-bold text-duo-muted">
+              <div className="text-[11px] font-semibold text-duo-muted">
                 Stabil
               </div>
             </div>
-            <div className="rounded-xl border border-duo-yellow/35 bg-duo-yellow/10 p-3">
-              <div className="text-2xl font-black text-duo-yellow tabular-nums">
+            <div className="border border-duo-yellow/35 bg-duo-yellow/10 p-3">
+              <div className="text-2xl font-bold text-duo-yellow tabular-nums">
                 {summary.memoryRadar.fading}
               </div>
-              <div className="text-[11px] font-bold text-duo-muted">
+              <div className="text-[11px] font-semibold text-duo-muted">
                 Mulai Menurun
               </div>
             </div>
-            <div className="rounded-xl border border-duo-red/35 bg-duo-red/10 p-3">
-              <div className="text-2xl font-black text-duo-red tabular-nums">
+            <div className="border border-duo-red/35 bg-duo-red/10 p-3">
+              <div className="text-2xl font-bold text-duo-red tabular-nums">
                 {summary.memoryRadar.critical}
               </div>
-              <div className="text-[11px] font-bold text-duo-muted">
+              <div className="text-[11px] font-semibold text-duo-muted">
                 Kritis 24 Jam
               </div>
             </div>

@@ -400,6 +400,11 @@ export async function POST(request: Request) {
   const inputMode: 'indo_to_en' | 'en_polish' =
     raw.inputMode === 'en_polish' ? 'en_polish' : 'indo_to_en';
 
+  const rawCorrectionTip =
+    inputMode === 'en_polish' && typeof raw.correctionTip === 'string'
+      ? raw.correctionTip.trim()
+      : '';
+
   const cleanReply: TranslateAssistantReply = {
     mode,
     inputMode,
@@ -413,10 +418,7 @@ export async function POST(request: Request) {
     ...(mode === 'dialog'
       ? {
           selectedEnglish: naturalEnglish,
-          correctionTip:
-            inputMode === 'en_polish'
-              ? String(raw.correctionTip || '').trim()
-              : '',
+          correctionTip: rawCorrectionTip,
           partnerReply,
           isClosing: Boolean(raw.isClosing),
         }

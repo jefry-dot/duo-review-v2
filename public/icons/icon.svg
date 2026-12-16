@@ -1,13 +1,52 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#131f24"/>
-  <rect x="24" y="24" width="464" height="464" rx="96" fill="#1c2b33" stroke="#2e3f48" stroke-width="12"/>
-  <circle cx="256" cy="248" r="136" fill="#58cc02"/>
-  <circle cx="204" cy="228" r="42" fill="#ffffff"/>
-  <circle cx="308" cy="228" r="42" fill="#ffffff"/>
-  <circle cx="212" cy="228" r="20" fill="#131f24"/>
-  <circle cx="300" cy="228" r="20" fill="#131f24"/>
-  <circle cx="218" cy="220" r="6" fill="#ffffff"/>
-  <circle cx="306" cy="220" r="6" fill="#ffffff"/>
-  <polygon points="256,258 232,294 280,294" fill="#ffc800"/>
-  <rect x="136" y="396" width="240" height="24" rx="12" fill="#1cb0f6"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bgGlow" cx="30%" cy="20%" r="85%">
+      <stop offset="0%" stop-color="#19323b"/>
+      <stop offset="52%" stop-color="#0e181c"/>
+      <stop offset="100%" stop-color="#080e11"/>
+    </radialGradient>
+    <linearGradient id="cyanGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#a8ecf9"/>
+      <stop offset="50%" stop-color="#75b7c5"/>
+      <stop offset="100%" stop-color="#488e9e"/>
+    </linearGradient>
+    <linearGradient id="whiteGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#d7e6ea"/>
+    </linearGradient>
+    <linearGradient id="topHighlight" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#75b7c5" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#9ce4f2" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#75b7c5" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="diagSheen" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#75b7c5" stop-opacity="0.10"/>
+      <stop offset="45%" stop-color="#75b7c5" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Deep petroleum slate full-bleed base -->
+  <rect width="512" height="512" fill="url(#bgGlow)"/>
+  <polygon points="0,0 512,0 0,512" fill="url(#diagSheen)"/>
+
+  <!-- Precision architectural border + top specular edge -->
+  <rect x="20" y="20" width="472" height="472" fill="none" stroke="#263942" stroke-width="4"/>
+  <rect x="20" y="18" width="472" height="4" fill="url(#topHighlight)"/>
+
+  <!-- Upper-Left White Architectural Frame (Card 1 / Owl-Brow Accent) -->
+  <path
+    d="M110 108 L402 108 L402 158 L162 158 L162 326 L110 370 Z"
+    fill="url(#whiteGrad)"
+  />
+
+  <!-- Lower-Right Petroleum Cyan Interlocking Speech Frame (Card 2 / Voice Tail) -->
+  <path
+    d="M402 184 L402 370 L282 370 L220 422 L220 370 L146 370 L198 320 L350 320 L350 228 Z"
+    fill="url(#cyanGrad)"
+  />
+
+  <!-- Centered 3-Bar Geometric Voice / Recall Signature (ample breathing room inside core) -->
+  <rect x="202" y="218" width="24" height="54" rx="2" fill="#75b7c5"/>
+  <rect x="244" y="196" width="24" height="96" rx="2" fill="#f5f5f5"/>
+  <rect x="286" y="224" width="24" height="48" rx="2" fill="#75b7c5"/>
 </svg>

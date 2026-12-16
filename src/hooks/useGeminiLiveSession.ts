@@ -8,7 +8,14 @@ export type LiveScenarioId =
   | 'standup'
   | 'interview'
   | 'toefl'
-  | 'vocab_review';
+  | 'vocab_review'
+  | 'dialog_script';
+
+export interface LiveDialogScriptLine {
+  speaker: 'user' | 'partner';
+  english: string;
+  indonesian?: string;
+}
 
 export interface LiveSubtitle {
   id: string;
@@ -297,7 +304,13 @@ export function useGeminiLiveSession({
     async (
       scenario: LiveScenarioId,
       voice = 'Puck',
-      options?: { logId?: string; useDuolingoContext?: boolean }
+      options?: {
+        logId?: string;
+        useDuolingoContext?: boolean;
+        dialogTitle?: string;
+        dialogScript?: LiveDialogScriptLine[];
+        initialKickoffText?: string;
+      }
     ) => {
       if (statusRef.current !== 'idle') return;
       const callId = ++callIdRef.current;
@@ -351,6 +364,10 @@ export function useGeminiLiveSession({
             ...(typeof options?.useDuolingoContext === 'boolean'
               ? { useDuolingoContext: options.useDuolingoContext }
               : {}),
+            ...(options?.dialogTitle ? { dialogTitle: options.dialogTitle } : {}),
+            ...(options?.dialogScript?.length
+              ? { dialogScript: options.dialogScript }
+              : {}),
           }),
         });
         const tokenData = await tokenRes.json();
@@ -385,7 +402,9 @@ export function useGeminiLiveSession({
               statusRef.current = 'connected';
               setStatus('connected');
               notifyRef.current?.(
-                '📞 Tersambung ke Gemini 3.8 Live Tutor! Mulai bicara sekarang.'
+                scenario === 'dialog_script'
+                  ? 'Tersambung! Mulai ngomong sesuai alur dialogmu.'
+                  : 'Tersambung ke Live Voice Tutor! Mulai bicara sekarang.'
               );
             },
             onmessage: (msg: LiveServerMessage) => {
@@ -524,9 +543,17 @@ export function useGeminiLiveSession({
           workletNodeRef.current = processor;
         }
 
-        // Trigger friendly AI greeting to kick off the call
+        // Trigger friendly AI greeting or roleplay opener to kick off the call
+        const kickoffText =
+          options?.initialKickoffText ||
+          (scenario === 'dialog_script'
+            ? options?.dialogScript?.[0]?.speaker === 'partner'
+              ? `We are starting the roleplay voice call now. Open immediately with your first Partner line in ${targetLang}.`
+              : `We are starting the roleplay voice call now. Say one super brief friendly opener like "Hey! Ready whenever you are, go ahead!" and wait for me to speak my first line.`
+            : `Hi! Let's start our ${scenario} speaking practice session in ${targetLang}. Please greet me briefly first.`);
+
         safeSendRealtimeInput({
-          text: `Hi! Let's start our ${scenario} speaking practice session in ${targetLang}. Please greet me briefly first.`,
+          text: kickoffText,
         });
       } catch (err) {
         if (callId === callIdRef.current) {

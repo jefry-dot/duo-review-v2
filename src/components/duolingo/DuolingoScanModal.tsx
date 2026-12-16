@@ -1009,11 +1009,6 @@ function DuolingoScanModalContent({
                                   <span className="font-black text-duo-text">
                                     {w.word}
                                   </span>
-                                  {w.ipa && (
-                                    <span className="font-mono text-[11px] text-duo-blue">
-                                      {w.ipa}
-                                    </span>
-                                  )}
                                   {w.fromMistake && (
                                     <span className="rounded-md bg-duo-red/20 px-1.5 py-0.5 text-[10px] font-extrabold text-duo-red">
                                       Dari salah

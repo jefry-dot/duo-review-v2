@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAppContext } from '@/components/providers/AppContext';
 import { useToast } from '@/components/providers/ToastProvider';
+import { SmartAudioButton } from '@/components/ui/SmartAudioButton';
 import { ENABLE_MULTILANG } from '@/lib/feature-flags';
 import {
   CEFR_LEVELS,
@@ -18,8 +19,14 @@ import {
 export default function SettingsPage() {
   const router = useRouter();
   const { toast } = useToast();
-  const { profile, advancedMode, setAdvancedMode, updateProfileState } =
-    useAppContext();
+  const {
+    profile,
+    advancedMode,
+    setAdvancedMode,
+    ttsVoicePref,
+    setTtsVoicePref,
+    updateProfileState,
+  } = useAppContext();
 
   const [targetLang, setTargetLang] = useState(profile.target_lang);
   const [nativeLang, setNativeLang] = useState(profile.native_lang);
@@ -75,7 +82,7 @@ export default function SettingsPage() {
         return;
       }
       updateProfileState(data.profile);
-      toast('Setelan profil berhasil disimpan ✅');
+      toast('Setelan profil berhasil disimpan');
       router.refresh();
     } catch {
       toast('Gagal menghubungi server');
@@ -87,9 +94,9 @@ export default function SettingsPage() {
   return (
     <div className="space-y-4 animate-fade-in">
       {/* Mode Tampilan Switcher (Ringan vs Lengkap) */}
-      <div className="duo-card p-5 sm:p-6">
-        <h2 className="text-base font-black text-duo-text">
-          🎛️ Mode Tampilan Aplikasi
+      <div className="duo-card-hero p-5 sm:p-6">
+        <h2 className="text-base font-bold text-duo-text">
+          Mode Tampilan Aplikasi
         </h2>
         <p className="mt-1 text-xs text-duo-muted">
           Pilih tampilan ringan agar fokus hafal kosakata &amp; ngobrol santai, atau buka semua fitur kapan saja.
@@ -100,24 +107,24 @@ export default function SettingsPage() {
             type="button"
             onClick={() => {
               setAdvancedMode(false);
-              toast('Mode Ringan aktif ✨');
+              toast('Mode Ringan aktif');
             }}
-            className={`rounded-2xl border-2 p-3.5 text-left transition ${
+            className={`rounded-[2px] border p-3.5 text-left transition active:scale-[0.99] ${
               !advancedMode
-                ? 'border-duo-green bg-duo-green/12 text-duo-text'
-                : 'border-duo-line bg-duo-bg text-duo-muted hover:border-duo-green/50'
+                ? 'border-duo-blue bg-duo-blue/12 text-duo-text'
+                : 'border-duo-line bg-duo-card-sub text-duo-muted hover:border-duo-line-2 hover:text-duo-text'
             }`}
           >
-            <div className="flex items-center justify-between text-sm font-black">
-              <span>✨ Mode Ringan</span>
+            <div className="flex items-center justify-between text-sm font-semibold">
+              <span>Mode Ringan</span>
               {!advancedMode && (
-                <span className="rounded-md bg-duo-green/20 px-2 py-0.5 text-[10px] text-duo-green">
+                <span className="border border-duo-blue/40 bg-duo-blue/15 px-1.5 py-0.5 text-[10px] font-semibold text-duo-blue">
                   AKTIF
                 </span>
               )}
             </div>
             <p className="mt-1 text-xs leading-snug text-duo-muted">
-              Cuma 4 menu bersih: Ulang Kosakata, Daftar Kata, Ngobrol Santai, &amp; Setelan.
+              5 menu bersih: Ulang, Kosakata, Terjemah, Ngobrol, &amp; Setelan.
             </p>
           </button>
 
@@ -125,18 +132,18 @@ export default function SettingsPage() {
             type="button"
             onClick={() => {
               setAdvancedMode(true);
-              toast('Mode Lengkap aktif (TOEFL, Reader, Coach AI & Statistik tampil) 🧰');
+              toast('Mode Lengkap aktif (TOEFL, Reader, Coach AI & Statistik tampil)');
             }}
-            className={`rounded-2xl border-2 p-3.5 text-left transition ${
+            className={`rounded-[2px] border p-3.5 text-left transition active:scale-[0.99] ${
               advancedMode
-                ? 'border-duo-blue bg-duo-blue/15 text-duo-text'
-                : 'border-duo-line bg-duo-bg text-duo-muted hover:border-duo-blue/50'
+                ? 'border-duo-blue bg-duo-blue/12 text-duo-text'
+                : 'border-duo-line bg-duo-card-sub text-duo-muted hover:border-duo-line-2 hover:text-duo-text'
             }`}
           >
-            <div className="flex items-center justify-between text-sm font-black">
-              <span>🧰 Mode Lengkap</span>
+            <div className="flex items-center justify-between text-sm font-semibold">
+              <span>Mode Lengkap</span>
               {advancedMode && (
-                <span className="rounded-md bg-duo-blue/20 px-2 py-0.5 text-[10px] text-duo-blue">
+                <span className="border border-duo-blue/40 bg-duo-blue/15 px-1.5 py-0.5 text-[10px] font-semibold text-duo-blue">
                   AKTIF
                 </span>
               )}
@@ -148,8 +155,81 @@ export default function SettingsPage() {
         </div>
       </div>
 
+      {/* Suara AI (Cewek / Cowok) */}
       <div className="duo-card p-5 sm:p-6">
-        <h1 className="text-xl font-black text-duo-text">⚙️ Setelan Akun</h1>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-duo-text">
+              Suara AI (Pelafalan &amp; Ngobrol)
+            </h2>
+            <p className="mt-1 text-xs text-duo-muted">
+              Pilih suara utama untuk Ulang, Kosakata, Terjemah, dan Ngobrol. Di Dialog 2 Orang, pembicara kedua otomatis memakai suara pasangannya.
+            </p>
+          </div>
+          <SmartAudioButton
+            text="Hey! Ready to practice a little English together today?"
+            targetLang={profile.target_lang}
+            label="Tes Suara"
+          />
+        </div>
+
+        <div className="mt-3 grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            aria-pressed={ttsVoicePref === 'female'}
+            onClick={() => {
+              setTtsVoicePref('female');
+              toast('Suara utama diubah ke Cewek (Kore)');
+            }}
+            className={`rounded-[2px] border p-3.5 text-left transition active:scale-[0.99] ${
+              ttsVoicePref === 'female'
+                ? 'border-duo-blue bg-duo-blue/12 text-duo-text'
+                : 'border-duo-line bg-duo-card-sub text-duo-muted hover:border-duo-line-2 hover:text-duo-text'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 text-sm font-semibold">
+              <span>Suara Cewek</span>
+              {ttsVoicePref === 'female' && (
+                <span className="border border-duo-blue/40 bg-duo-blue/15 px-1.5 py-0.5 text-[10px] font-semibold text-duo-blue">
+                  AKTIF
+                </span>
+              )}
+            </div>
+            <p className="mt-1 text-xs text-duo-muted">
+              Kore · Jelas, hangat &amp; santai
+            </p>
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={ttsVoicePref === 'male'}
+            onClick={() => {
+              setTtsVoicePref('male');
+              toast('Suara utama diubah ke Cowok (Puck)');
+            }}
+            className={`rounded-[2px] border p-3.5 text-left transition active:scale-[0.99] ${
+              ttsVoicePref === 'male'
+                ? 'border-duo-blue bg-duo-blue/12 text-duo-text'
+                : 'border-duo-line bg-duo-card-sub text-duo-muted hover:border-duo-line-2 hover:text-duo-text'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 text-sm font-semibold">
+              <span>Suara Cowok</span>
+              {ttsVoicePref === 'male' && (
+                <span className="border border-duo-blue/40 bg-duo-blue/15 px-1.5 py-0.5 text-[10px] font-semibold text-duo-blue">
+                  AKTIF
+                </span>
+              )}
+            </div>
+            <p className="mt-1 text-xs text-duo-muted">
+              Puck · Natural &amp; ramah
+            </p>
+          </button>
+        </div>
+      </div>
+
+      <div className="duo-card p-5 sm:p-6">
+        <h1 className="text-lg font-bold text-duo-text">Setelan Akun</h1>
         <p className="mt-1 text-sm text-duo-muted">
           {!advancedMode
             ? 'Atur level Bahasa Inggrismu supaya soal dan obrolan AI terasa pas.'
@@ -161,7 +241,7 @@ export default function SettingsPage() {
         <div className="duo-card-sub mt-4 space-y-1.5 p-4 text-sm">
           <div>
             <span className="text-duo-muted">Pengguna: </span>
-            <b className="text-duo-text">@{profile.username}</b>
+            <b className="font-semibold text-duo-text">@{profile.username}</b>
           </div>
           <div>
             <span className="text-duo-muted">Email: </span>
@@ -171,14 +251,14 @@ export default function SettingsPage() {
             {aiStatus === null ? (
               <span className="text-xs text-duo-muted">Memeriksa status AI server...</span>
             ) : aiStatus.active ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-duo-green/40 bg-duo-green/15 px-2.5 py-0.5 text-xs font-extrabold text-duo-green">
-                ✅ AI Aktif ({aiStatus.hasGemini ? 'Gemini 3.8' : ''}
+              <span className="inline-flex items-center gap-1.5 border border-duo-green/40 bg-duo-green/12 px-2.5 py-0.5 text-xs font-semibold text-duo-green">
+                AI Aktif ({aiStatus.hasGemini ? 'Gemini 3.8' : ''}
                 {aiStatus.hasGemini && aiStatus.hasGroq ? ' + ' : ''}
                 {aiStatus.hasGroq ? 'Groq Fallback' : ''})
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-duo-yellow/40 bg-duo-yellow/15 px-2.5 py-0.5 text-xs font-extrabold text-duo-yellow">
-                ⚠️ GEMINI_API_KEYS belum diatur di .env.local (Mode lokal tetap berjalan)
+              <span className="inline-flex items-center gap-1.5 border border-duo-yellow/40 bg-duo-yellow/12 px-2.5 py-0.5 text-xs font-semibold text-duo-yellow">
+                GEMINI_API_KEYS belum diatur di .env.local (Mode lokal tetap berjalan)
               </span>
             )}
           </div>
@@ -212,8 +292,8 @@ export default function SettingsPage() {
                   Bahasa yang Dipelajari
                 </label>
                 <div className="duo-input flex items-center justify-between bg-duo-card-sub text-duo-text">
-                  <span className="font-extrabold">🇬🇧 English</span>
-                  <span className="rounded-md border border-duo-blue/40 bg-duo-blue/15 px-2 py-0.5 text-[10px] font-black text-duo-blue">
+                  <span className="font-semibold">English</span>
+                  <span className="border border-duo-blue/40 bg-duo-blue/15 px-2 py-0.5 text-[10px] font-semibold text-duo-blue">
                     ENGLISH-FIRST
                   </span>
                 </div>

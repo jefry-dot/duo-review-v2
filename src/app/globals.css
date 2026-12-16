@@ -2,20 +2,21 @@
 
 :root {
   color-scheme: dark;
-  /* Warm Charcoal Dark — calm, eye-friendly, zero neon glare */
-  --bg: #141416;
-  --card: #1c1c1f;
-  --card-sub: #18181b;
-  --sidebar: #161618;
-  --line: #2a2a2f;
-  --text: #ececef;
-  --muted: #9696a0;
-  --green: #34a876;
-  --green-hover: #2c9366;
-  --red: #e06c6c;
-  --blue: #6b9ce8;
-  --yellow: #d9ae56;
-  --r: 14px;
+  /* FreeLingo-inspired Editorial Petroleum Dark — sharp, calm, zero neon glare */
+  --bg: #0c1316;
+  --card: #131d22;
+  --card-sub: #10191d;
+  --sidebar: #0b1114;
+  --line: #29383f;
+  --line-2: #3b4f59;
+  --text: #f5f5f5;
+  --muted: #94a5ad;
+  --green: #4ade80;
+  --green-hover: #38c96d;
+  --red: #ff6b6b;
+  --blue: #75b7c5;
+  --yellow: #fbbf24;
+  --r: 0px;
 }
 
 @theme inline {
@@ -42,6 +43,16 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+::selection {
+  background-color: #75b7c5;
+  color: #0c1316;
+}
+
+:where(button, a[href], summary, input, textarea, select):focus-visible {
+  outline: 2px solid #75b7c5;
+  outline-offset: 2px;
+}
+
 html {
   width: 100%;
   max-width: 100%;
@@ -59,141 +70,202 @@ body {
   padding: 0;
   overflow-x: hidden;
   background-color: var(--bg);
+  background-image: radial-gradient(
+    ellipse 85% 42% at 50% -14%,
+    rgba(117, 183, 197, 0.095),
+    transparent 70%
+  );
+  background-repeat: no-repeat;
   color: var(--text);
   font-family: var(--font-sans), system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
 }
 
-/* Calm, Minimalist Cards & Buttons */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  letter-spacing: -0.02em;
+}
+
+/* FreeLingo Architectural Surfaces: 0px sharp corners, 1px hairline borders, crisp top edge */
 .duo-card {
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: 16px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.26);
+  border-radius: 0px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+}
+
+.duo-card-hero {
+  background: linear-gradient(
+    180deg,
+    rgba(117, 183, 197, 0.075) 0%,
+    var(--card) 140px
+  );
+  border: 1px solid var(--line-2);
+  border-top: 2px solid var(--blue);
+  border-radius: 0px;
+  box-shadow: inset 0 1px 0 rgba(156, 228, 242, 0.14);
 }
 
 .duo-card-sub {
   background: var(--card-sub);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 0px;
 }
 
+/* Interactive Buttons: 2px crisp corners, 44px touch target, monochrome + petroleum hierarchy */
 .duo-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   min-height: 44px;
-  border: 1px solid transparent;
-  border-radius: 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 2px;
   padding: 10px 16px;
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
   color: var(--text);
-  background: #25252a;
+  background: var(--card-sub);
   text-transform: none;
   letter-spacing: -0.01em;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.08s ease;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease, transform 0.08s ease;
   user-select: none;
 }
 
 .duo-btn:hover:not(:disabled) {
-  background: #2e2e34;
+  background: #1a282f;
+  border-color: #4f6975;
 }
 
 .duo-btn:active:not(:disabled) {
-  transform: translateY(1px);
+  transform: scale(0.98);
 }
 
 .duo-btn:disabled {
-  opacity: 0.42;
+  opacity: 0.45;
   cursor: not-allowed;
   transform: none;
 }
 
+/* Primary: High-contrast Editorial Monochrome (FreeLingo fl-btn-primary) */
 .duo-btn-primary {
-  background: #2c8e64;
-  color: #ffffff;
-  border-color: rgba(255, 255, 255, 0.08);
+  background: #f5f5f5;
+  color: #0c1316;
+  border-color: #f5f5f5;
 }
 
 .duo-btn-primary:hover:not(:disabled) {
-  background: #339f71;
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #0c1316;
 }
 
+/* Brand: Filled Petroleum Teal with strict dark ink (#0c1316) for >= 4.5:1 contrast */
+.duo-btn-brand {
+  background: #75b7c5;
+  color: #0c1316;
+  border-color: #75b7c5;
+}
+
+.duo-btn-brand:hover:not(:disabled) {
+  background: #89c7d4;
+  border-color: #89c7d4;
+  color: #0c1316;
+}
+
+/* Secondary / Neutral Bordered (FreeLingo fl-btn-secondary) */
+.duo-btn-secondary {
+  background: var(--card-sub);
+  color: var(--text);
+  border-color: var(--line-2);
+}
+
+.duo-btn-secondary:hover:not(:disabled) {
+  background: #1a282f;
+  border-color: #5b7785;
+}
+
+/* Petroleum Outlined Action */
 .duo-btn-blue {
-  background: rgba(107, 156, 232, 0.13);
-  color: #a6c6f6;
-  border-color: rgba(107, 156, 232, 0.3);
+  background: rgba(117, 183, 197, 0.11);
+  color: #a6dae5;
+  border-color: rgba(117, 183, 197, 0.42);
 }
 
 .duo-btn-blue:hover:not(:disabled) {
-  background: rgba(107, 156, 232, 0.2);
-  border-color: rgba(107, 156, 232, 0.45);
+  background: rgba(117, 183, 197, 0.19);
+  border-color: #75b7c5;
+  color: #d6f1f6;
 }
 
+/* Danger Solid (FreeLingo fl-btn-danger: high-contrast dark ink on red) */
 .duo-btn-red {
-  background: #bd4f4f;
-  color: #ffffff;
-  border-color: rgba(255, 255, 255, 0.06);
+  background: #ff4a4a;
+  color: #0a0a0a;
+  border-color: #ff4a4a;
 }
 
 .duo-btn-red:hover:not(:disabled) {
-  background: #cc5959;
+  background: #ff6262;
+  border-color: #ff6262;
 }
 
 .duo-btn-yellow {
-  background: rgba(217, 174, 86, 0.14);
-  color: #e7c57c;
-  border-color: rgba(217, 174, 86, 0.32);
+  background: rgba(251, 191, 36, 0.12);
+  color: #fcd34d;
+  border-color: rgba(251, 191, 36, 0.38);
 }
 
 .duo-btn-yellow:hover:not(:disabled) {
-  background: rgba(217, 174, 86, 0.22);
+  background: rgba(251, 191, 36, 0.2);
+  border-color: #fbbf24;
 }
 
 .duo-btn-ghost {
   background: transparent;
-  color: #c8c8d0;
+  color: #cfd9de;
   border: 1px solid var(--line);
 }
 
 .duo-btn-ghost:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.04);
-  border-color: #3a3a42;
+  border-color: var(--line-2);
   color: var(--text);
 }
 
-/* Form controls */
+/* Form controls: 0px sharp architectural inputs */
 .duo-input {
   width: 100%;
   background: var(--bg);
   color: var(--text);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 0px;
   padding: 10px 13px;
   font-size: 14px;
   line-height: 1.5;
   font-family: inherit;
-  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+  transition: border-color 0.14s ease;
 }
 
 .duo-input:focus {
   outline: none;
   border-color: var(--blue);
-  box-shadow: 0 0 0 3px rgba(107, 156, 232, 0.16);
 }
 
 .duo-input::placeholder {
   color: var(--muted);
-  opacity: 0.7;
+  opacity: 0.72;
 }
 
-/* Readability: Comfortable Feedback & Explanation Box */
+/* Feedback & Explanation Box */
 .duo-feedback-box {
-  border-radius: 14px;
+  border-radius: 0px;
   padding: 15px 17px;
   font-size: 15px;
   line-height: 1.65;
@@ -208,66 +280,63 @@ body {
 }
 
 .duo-feedback-ok {
-  background: rgba(52, 168, 118, 0.09);
-  border: 1px solid rgba(52, 168, 118, 0.42);
+  background: rgba(74, 222, 128, 0.08);
+  border: 1px solid rgba(74, 222, 128, 0.42);
 }
 
 .duo-feedback-bad {
-  background: rgba(224, 108, 108, 0.09);
-  border: 1px solid rgba(224, 108, 108, 0.42);
+  background: rgba(255, 107, 107, 0.08);
+  border: 1px solid rgba(255, 107, 107, 0.42);
 }
 
-/* Word Bank Tiles */
+/* Word Bank Tiles: 2px crisp tactile interactive chips */
 .word-tile {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: #222226;
+  background: #17242a;
   color: var(--text);
-  border: 1px solid #34343c;
-  border-radius: 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 2px;
   padding: 8px 14px;
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
-  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.25);
-  transition: transform 0.08s ease, opacity 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+  transition: transform 0.08s ease, opacity 0.14s ease, border-color 0.12s ease, background-color 0.12s ease;
   user-select: none;
   touch-action: manipulation;
 }
 
 .word-tile:hover:not(:disabled) {
-  background: #2a2a30;
-  border-color: #464650;
+  background: #1f3038;
+  border-color: #75b7c5;
 }
 
 .word-tile:active:not(:disabled) {
-  transform: translateY(1px);
+  transform: scale(0.98);
 }
 
 .word-tile-used {
   opacity: 0.24;
   background: var(--card-sub);
-  box-shadow: none;
   pointer-events: none;
-  transform: scale(0.97);
   border-style: dashed;
 }
 
 .word-tile-tray {
-  border-color: rgba(107, 156, 232, 0.5);
-  background: rgba(107, 156, 232, 0.1);
+  border-color: #75b7c5;
+  background: rgba(117, 183, 197, 0.12);
 }
 
 /* TOEFL Error Recognition Tag */
 .toefl-err-tag {
   display: inline-block;
-  background: rgba(217, 174, 86, 0.14);
-  border: 1px solid rgba(217, 174, 86, 0.4);
+  background: rgba(251, 191, 36, 0.12);
+  border: 1px solid rgba(251, 191, 36, 0.42);
   color: var(--yellow);
   font-weight: 700;
   padding: 1px 6px;
-  border-radius: 6px;
+  border-radius: 2px;
   margin: 0 2px;
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -282,9 +351,9 @@ body {
 /* Writing Canvas Guide Lines */
 .canvas-lines {
   background:
-    linear-gradient(to bottom, transparent 24%, rgba(143, 163, 173, 0.16) 25%, transparent 26%),
-    linear-gradient(to bottom, transparent 49%, rgba(28, 176, 246, 0.24) 50%, transparent 51%),
-    linear-gradient(to bottom, transparent 74%, rgba(143, 163, 173, 0.25) 75%, transparent 76%);
+    linear-gradient(to bottom, transparent 24%, rgba(148, 165, 173, 0.16) 25%, transparent 26%),
+    linear-gradient(to bottom, transparent 49%, rgba(117, 183, 197, 0.24) 50%, transparent 51%),
+    linear-gradient(to bottom, transparent 74%, rgba(148, 165, 173, 0.25) 75%, transparent 76%);
 }
 
 /* Hide scrollbars cleanly for horizontal chips */
@@ -296,12 +365,12 @@ body {
   display: none;
 }
 
-/* Animations */
+/* Subtle Animations */
 @keyframes fadeIn {
-  from { opacity: 0; transform: translateY(4px); }
+  from { opacity: 0; transform: translateY(3px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
 .animate-fade-in {
-  animation: fadeIn 0.2s ease-out;
+  animation: fadeIn 0.16s ease-out;
 }

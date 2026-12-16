@@ -74,7 +74,7 @@ function SpeakingStudioContent() {
 
   return (
     <div className="space-y-4 animate-fade-in">
-      <div className="duo-card p-5">
+      <div className="duo-card-hero p-5">
         <h1 className="text-lg font-bold tracking-tight text-duo-text">
           {advancedMode
             ? 'Speaking Studio & Live Voice AI'
@@ -96,10 +96,10 @@ function SpeakingStudioContent() {
               key={item.key}
               type="button"
               onClick={() => setTab(item.key)}
-              className={`rounded-xl border p-3 text-left transition ${
+              className={`rounded-[2px] border p-3 text-left transition active:scale-[0.99] ${
                 activeTab === item.key
-                  ? 'border-duo-green/45 bg-duo-green/10 text-duo-text'
-                  : 'border-duo-line bg-duo-card-sub text-duo-muted hover:border-duo-line/80 hover:text-duo-text'
+                  ? 'border-duo-blue bg-duo-blue/12 text-duo-text'
+                  : 'border-duo-line bg-duo-card-sub text-duo-muted hover:border-duo-line-2 hover:text-duo-text'
               }`}
             >
               <div className="text-sm font-semibold">

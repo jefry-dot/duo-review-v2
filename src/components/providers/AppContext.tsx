@@ -9,6 +9,13 @@ import React, {
   useState,
   useSyncExternalStore,
 } from 'react';
+import {
+  getTtsVoicePrefServerSnapshot,
+  getTtsVoicePrefSnapshot,
+  setTtsVoicePreference,
+  subscribeTtsVoicePref,
+  type TtsVoicePreference,
+} from '@/lib/audio-fx';
 import { resolveActiveTargetLang } from '@/lib/feature-flags';
 import { todayDateString, type UserProfile } from '@/types/database';
 
@@ -19,6 +26,8 @@ interface AppContextValue {
   totalSeconds: number;
   advancedMode: boolean;
   setAdvancedMode: (next: boolean) => void;
+  ttsVoicePref: TtsVoicePreference;
+  setTtsVoicePref: (next: TtsVoicePreference) => void;
   updateProfileState: (next: Partial<UserProfile>) => void;
   setStreak: (n: number) => void;
   refreshStudyTime: () => Promise<void>;
@@ -94,6 +103,16 @@ export function AppProvider({
     getAdvancedModeSnapshot,
     getAdvancedModeServerSnapshot
   );
+
+  const ttsVoicePref = useSyncExternalStore(
+    subscribeTtsVoicePref,
+    getTtsVoicePrefSnapshot,
+    getTtsVoicePrefServerSnapshot
+  );
+
+  const setTtsVoicePref = useCallback((next: TtsVoicePreference) => {
+    setTtsVoicePreference(next);
+  }, []);
 
   const setAdvancedMode = useCallback((next: boolean) => {
     try {
@@ -259,6 +278,8 @@ export function AppProvider({
         totalSeconds,
         advancedMode,
         setAdvancedMode,
+        ttsVoicePref,
+        setTtsVoicePref,
         updateProfileState,
         setStreak,
         refreshStudyTime,

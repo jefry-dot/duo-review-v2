@@ -17,7 +17,6 @@ interface ConfirmModalProps {
 
 export function ConfirmModal({
   open,
-  icon = '⚠️',
   title,
   description,
   confirmLabel = 'Lanjutkan',
@@ -38,14 +37,13 @@ export function ConfirmModal({
 
   return (
     <div
-      className="fixed inset-0 z-[200] flex items-center justify-center bg-[#0a0f12]/85 p-4 backdrop-blur-md animate-fade-in"
+      className="fixed inset-0 z-[200] flex items-center justify-center bg-black/80 p-4 animate-fade-in"
       onClick={(e) => {
         if (e.target === e.currentTarget && !loading) onCancel();
       }}
     >
-      <div className="duo-card w-full max-w-[360px] p-5 text-center shadow-2xl">
-        <div className="mb-2 text-4xl leading-none">{icon}</div>
-        <h3 className="mb-1.5 text-lg font-black text-duo-text">{title}</h3>
+      <div className="duo-card w-full max-w-[384px] p-5 text-left">
+        <h3 className="mb-1.5 text-base font-bold text-duo-text">{title}</h3>
         <p className="mb-5 text-sm leading-relaxed text-duo-muted">
           {description}
         </p>

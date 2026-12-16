@@ -321,7 +321,7 @@ export default function VocabPage() {
 
   return (
     <div className="space-y-4 animate-fade-in">
-      <div className="duo-card p-5 sm:p-6">
+      <div className="duo-card-hero p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-lg font-bold tracking-tight text-duo-text">
@@ -341,7 +341,7 @@ export default function VocabPage() {
                 onClick={() => setWordMatchOpen(true)}
                 className="duo-btn duo-btn-secondary text-xs"
               >
-                <LayoutGrid className="h-4 w-4 text-duo-green" /> Cocokkan Kata
+                <LayoutGrid className="h-4 w-4 text-duo-blue" /> Cocokkan Kata
               </button>
             )}
             <button
@@ -377,8 +377,8 @@ export default function VocabPage() {
             className="duo-card-sub mt-4 space-y-3 p-4 animate-fade-in"
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-black text-duo-blue">
-                ➕ Tambah Kosakata Baru ({profile.target_lang})
+              <h2 className="text-sm font-bold text-duo-blue">
+                Tambah Kosakata Baru ({profile.target_lang})
               </h2>
               <button
                 type="button"
@@ -407,25 +407,25 @@ export default function VocabPage() {
                   placeholder="Tag Unit / Topik (opsional)"
                   className="duo-input"
                 />
-                <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-duo-line bg-duo-bg px-3 py-2 text-xs font-bold text-duo-text">
+                <label className="flex cursor-pointer items-center gap-2.5 border border-duo-line bg-duo-bg px-3 py-2 text-xs font-semibold text-duo-text">
                   <input
                     type="checkbox"
                     checked={useAiEnrich}
                     onChange={(e) => setUseAiEnrich(e.target.checked)}
-                    className="h-4 w-4 accent-duo-green"
+                    className="h-4 w-4 accent-[#75b7c5]"
                   />
-                  <span>Lengkapi arti, IPA &amp; contoh pakai AI ✨</span>
+                  <span>Lengkapi arti &amp; contoh pakai AI</span>
                 </label>
               </div>
             ) : (
-              <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-duo-line bg-duo-bg px-3 py-2 text-xs font-bold text-duo-text">
+              <label className="flex cursor-pointer items-center gap-2.5 border border-duo-line bg-duo-bg px-3 py-2 text-xs font-semibold text-duo-text">
                 <input
                   type="checkbox"
                   checked={useAiEnrich}
                   onChange={(e) => setUseAiEnrich(e.target.checked)}
-                  className="h-4 w-4 accent-duo-green"
+                  className="h-4 w-4 accent-[#75b7c5]"
                 />
-                <span>Isi arti &amp; contoh kalimat otomatis pakai AI ✨</span>
+                <span>Isi arti &amp; contoh kalimat otomatis pakai AI</span>
               </label>
             )}
             <button
@@ -435,12 +435,12 @@ export default function VocabPage() {
             >
               {adding
                 ? useAiEnrich
-                  ? 'AI sedang melengkapi IPA & contoh...'
+                  ? 'AI sedang melengkapi arti & contoh...'
                   : 'Menyimpan...'
                 : `Simpan ${detectedCount || ''} Kosakata`}
             </button>
             {addFeedback && (
-              <div className="whitespace-pre-line rounded-xl border border-duo-line bg-duo-bg p-3 text-xs text-duo-text">
+              <div className="whitespace-pre-line border border-duo-line bg-duo-bg p-3 text-xs text-duo-text">
                 {addFeedback}
               </div>
             )}
@@ -449,11 +449,11 @@ export default function VocabPage() {
 
         {/* Quick Starter Deck Strip when user has few cards */}
         {!loading && words.length < 15 && profile.target_lang === 'English' && (
-          <div className="mt-4 rounded-xl border border-duo-green/35 bg-duo-green/[0.06] p-3.5">
-            <div className="text-xs font-black text-duo-green uppercase">
+          <div className="mt-4 border border-duo-blue/35 bg-duo-blue/[0.06] p-3.5">
+            <div className="text-xs font-semibold tracking-wide text-duo-blue uppercase">
               {advancedMode
-                ? '📦 Starter Deck Siap Pakai (Gratis · 0 Kuota AI)'
-                : '📦 Butuh kata cepat buat mulai latihan?'}
+                ? 'Starter Deck Siap Pakai (Gratis · 0 Kuota AI)'
+                : 'Butuh kata cepat buat mulai latihan?'}
             </div>
             <div className="mt-2 flex flex-wrap gap-2">
               {(advancedMode ? STARTER_DECKS : STARTER_DECKS.slice(0, 2)).map((d) => (
@@ -462,9 +462,9 @@ export default function VocabPage() {
                   type="button"
                   disabled={seedingDeck === d.id}
                   onClick={() => void handleSeedDeck(d.id, d.title)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-duo-line bg-duo-bg px-3 py-1.5 text-xs font-extrabold text-duo-text hover:border-duo-green"
+                  className="inline-flex items-center gap-1.5 rounded-[2px] border border-duo-line bg-duo-bg px-3 py-1.5 text-xs font-semibold text-duo-text transition hover:border-duo-blue active:scale-[0.98]"
                 >
-                  <Download className="h-3.5 w-3.5 text-duo-green" />
+                  <Download className="h-3.5 w-3.5 text-duo-blue" />
                   {seedingDeck === d.id ? 'Memasang...' : `${d.title} (${d.items.length})`}
                 </button>
               ))}
@@ -474,19 +474,19 @@ export default function VocabPage() {
 
         {/* Word vs Sentence Segmented Tabs + Studied Progress Strip */}
         <div className="mt-4 space-y-2.5">
-          <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-duo-line bg-duo-bg p-1">
+          <div className="grid grid-cols-3 gap-1 border border-duo-line bg-duo-bg p-1">
             <button
               type="button"
               onClick={() => setKindTab('words')}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-semibold transition ${
+              className={`inline-flex items-center justify-center gap-1.5 rounded-[2px] px-2.5 py-2 text-xs font-semibold transition active:scale-[0.98] ${
                 kindTab === 'words'
-                  ? 'bg-duo-green/15 text-duo-green'
+                  ? 'bg-duo-blue/15 text-duo-blue'
                   : 'text-duo-muted hover:text-duo-text'
               }`}
             >
               <BookOpen className="h-3.5 w-3.5 shrink-0" />
               <span className="truncate">Kata &amp; Frasa</span>
-              <span className="rounded bg-black/25 px-1.5 py-0.2 text-[11px] tabular-nums">
+              <span className="bg-black/25 px-1.5 py-0.2 font-mono text-[11px] tabular-nums">
                 {wordCards.length}
               </span>
             </button>
@@ -494,7 +494,7 @@ export default function VocabPage() {
             <button
               type="button"
               onClick={() => setKindTab('sentences')}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-semibold transition ${
+              className={`inline-flex items-center justify-center gap-1.5 rounded-[2px] px-2.5 py-2 text-xs font-semibold transition active:scale-[0.98] ${
                 kindTab === 'sentences'
                   ? 'bg-duo-blue/15 text-duo-blue'
                   : 'text-duo-muted hover:text-duo-text'
@@ -502,7 +502,7 @@ export default function VocabPage() {
             >
               <MessageSquareText className="h-3.5 w-3.5 shrink-0" />
               <span className="truncate">Kalimat</span>
-              <span className="rounded bg-black/25 px-1.5 py-0.2 text-[11px] tabular-nums">
+              <span className="bg-black/25 px-1.5 py-0.2 font-mono text-[11px] tabular-nums">
                 {sentenceCards.length}
               </span>
             </button>
@@ -510,21 +510,21 @@ export default function VocabPage() {
             <button
               type="button"
               onClick={() => setKindTab('all')}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-semibold transition ${
+              className={`inline-flex items-center justify-center gap-1.5 rounded-[2px] px-2.5 py-2 text-xs font-semibold transition active:scale-[0.98] ${
                 kindTab === 'all'
-                  ? 'bg-white/[0.08] text-duo-text'
+                  ? 'bg-duo-card text-duo-text'
                   : 'text-duo-muted hover:text-duo-text'
               }`}
             >
               <span>Semua</span>
-              <span className="rounded bg-black/25 px-1.5 py-0.2 text-[11px] tabular-nums">
+              <span className="bg-black/25 px-1.5 py-0.2 font-mono text-[11px] tabular-nums">
                 {words.length}
               </span>
             </button>
           </div>
 
           {!loading && words.length > 0 && (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-duo-line bg-duo-card-sub px-3.5 py-2 text-xs text-duo-muted">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border border-duo-line bg-duo-card-sub px-3.5 py-2 text-xs text-duo-muted">
               {kindTab === 'words' ? (
                 <>
                   <span>

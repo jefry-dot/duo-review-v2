@@ -63,7 +63,7 @@ export default function LoginPage() {
         return;
       }
 
-      toast('Selamat datang kembali! 🦉');
+      toast('Selamat datang kembali!');
       router.replace(getSafeNextPath());
       router.refresh();
     } catch {
@@ -119,7 +119,7 @@ export default function LoginPage() {
       }
 
       if (data.session) {
-        toast('Akun berhasil dibuat! Selamat belajar 🎉');
+        toast('Akun berhasil dibuat! Selamat belajar.');
         router.replace(getSafeNextPath());
         router.refresh();
       } else {
@@ -139,40 +139,49 @@ export default function LoginPage() {
 
   return (
     <div className="flex min-h-dvh items-center justify-center bg-duo-bg px-4 py-8">
-      <div className="w-full max-w-[460px]">
-        <div className="duo-card p-6 sm:p-7">
+      <div className="w-full max-w-[440px]">
+        <div className="duo-card-hero p-6 sm:p-8">
           <div className="text-center">
-            <div className="mb-2 text-5xl">🦉</div>
-            <h1 className="text-2xl font-black tracking-tight text-duo-text">
-              Duo-Review
+            <div className="mx-auto mb-3.5 inline-flex border border-duo-line-2 bg-duo-bg p-1">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/logo.png"
+                alt="Duo-Review"
+                width={64}
+                height={64}
+                className="h-16 w-16 object-cover"
+              />
+            </div>
+            <h1 className="text-2xl font-bold tracking-tight text-duo-text">
+              Duo<span className="text-duo-blue">Review</span>
             </h1>
-            <p className="mt-1 mb-5 text-sm text-duo-muted">
-              Ulang Kosakata Duolingo · Latih Ucap &amp; Ngobrol Santai
+            <p className="mt-1 mb-6 text-xs leading-relaxed text-duo-muted sm:text-sm">
+              Ulang Kosakata Duolingo · Latih Ucap &amp; Call Percakapan AI
             </p>
           </div>
 
           {!isConfigured && (
-            <div className="mb-5 rounded-xl border-2 border-duo-yellow/45 bg-duo-yellow/10 p-3.5 text-left text-xs leading-relaxed text-duo-text">
-              <div className="mb-1 font-black text-duo-yellow">
-                ⚙️ Setup .env.local Diperlukan
+            <div className="mb-5 border border-duo-yellow/45 bg-duo-yellow/10 p-3.5 text-left text-xs leading-relaxed text-duo-text">
+              <div className="mb-1 font-bold text-duo-yellow">
+                Setup .env.local Diperlukan
               </div>
-              Salin <code className="rounded bg-duo-bg px-1 py-0.5">.env.local.example</code>{' '}
-              ke <code className="rounded bg-duo-bg px-1 py-0.5">.env.local</code>, isi{' '}
+              Salin <code className="bg-duo-bg px-1 py-0.5 font-mono">.env.local.example</code>{' '}
+              ke <code className="bg-duo-bg px-1 py-0.5 font-mono">.env.local</code>, isi{' '}
               <b>NEXT_PUBLIC_SUPABASE_URL</b>, <b>NEXT_PUBLIC_SUPABASE_ANON_KEY</b>, dan{' '}
               <b>GEMINI_API_KEYS</b>, lalu jalankan{' '}
-              <code className="rounded bg-duo-bg px-1 py-0.5">supabase/schema.sql</code> di
+              <code className="bg-duo-bg px-1 py-0.5 font-mono">supabase/schema.sql</code> di
               SQL Editor Supabase.
             </div>
           )}
 
           {/* Auth Tabs */}
-          <div className="mb-5 flex rounded-xl border border-duo-line bg-duo-bg p-1">
+          <div className="mb-5 grid grid-cols-2 gap-1 border border-duo-line bg-duo-bg p-1">
             <button
               type="button"
               onClick={() => setTab('login')}
-              className={`flex-1 rounded-lg py-2 text-sm font-extrabold transition ${
+              className={`rounded-[2px] py-2 text-xs font-semibold transition active:scale-[0.98] ${
                 tab === 'login'
-                  ? 'bg-duo-card text-duo-text shadow-sm'
+                  ? 'bg-duo-blue/15 text-duo-blue'
                   : 'text-duo-muted hover:text-duo-text'
               }`}
             >
@@ -181,9 +190,9 @@ export default function LoginPage() {
             <button
               type="button"
               onClick={() => setTab('register')}
-              className={`flex-1 rounded-lg py-2 text-sm font-extrabold transition ${
+              className={`rounded-[2px] py-2 text-xs font-semibold transition active:scale-[0.98] ${
                 tab === 'register'
-                  ? 'bg-duo-card text-duo-text shadow-sm'
+                  ? 'bg-duo-blue/15 text-duo-blue'
                   : 'text-duo-muted hover:text-duo-text'
               }`}
             >

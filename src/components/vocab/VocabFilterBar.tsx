@@ -28,9 +28,9 @@ const STATUS_FILTERS: Array<{ key: VocabStatusFilter; label: string }> = [
 
 const SOURCE_FILTERS: Array<{ key: VocabSourceFilter; label: string }> = [
   { key: 'all', label: 'Semua Sumber' },
-  { key: 'mistakes', label: '⚠️ Mistake Bank' },
-  { key: 'starter', label: '📦 Starter Deck' },
-  { key: 'manual', label: '✍️ Manual / Kelas' },
+  { key: 'mistakes', label: 'Kesalahan' },
+  { key: 'starter', label: 'Starter Deck' },
+  { key: 'manual', label: 'Manual / Kelas' },
 ];
 
 interface VocabFilterBarProps {
@@ -62,22 +62,22 @@ export function VocabFilterBar({
           type="text"
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
-          placeholder="Cari kata, fonetik IPA, arti, tag unit, atau grammar tag..."
+          placeholder="Cari kata, kalimat, arti, atau topik..."
           className="duo-input pl-10"
         />
       </div>
 
       {/* SM-2 Status Filter Chips */}
-      <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
+      <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1">
         {STATUS_FILTERS.map((f) => (
           <button
             key={f.key}
             type="button"
             onClick={() => onStatusFilterChange(f.key)}
-            className={`shrink-0 rounded-full border-2 px-3 py-1 text-xs font-extrabold transition ${
+            className={`shrink-0 rounded-[2px] border px-2.5 py-1 text-xs font-semibold transition active:scale-[0.98] ${
               statusFilter === f.key
                 ? 'border-duo-blue bg-duo-blue/15 text-duo-blue'
-                : 'border-duo-line bg-duo-bg text-duo-muted hover:text-duo-text'
+                : 'border-duo-line bg-duo-bg text-duo-muted hover:border-duo-line-2 hover:text-duo-text'
             }`}
           >
             {f.label}
@@ -93,18 +93,18 @@ export function VocabFilterBar({
               key={s.key}
               type="button"
               onClick={() => onSourceFilterChange(s.key)}
-              className={`shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+              className={`shrink-0 rounded-[2px] border px-2.5 py-1 text-[11px] font-semibold transition active:scale-[0.98] ${
                 sourceFilter === s.key
-                  ? 'border-duo-yellow/60 bg-duo-yellow/15 text-duo-yellow'
-                  : 'border-duo-line bg-duo-card-sub text-duo-muted hover:text-duo-text'
+                  ? 'border-duo-blue/60 bg-duo-blue/15 text-duo-blue'
+                  : 'border-duo-line bg-duo-card-sub text-duo-muted hover:border-duo-line-2 hover:text-duo-text'
               }`}
             >
               {s.label}
             </button>
           ))}
         </div>
-        <span className="text-xs font-bold text-duo-muted">
-          Menampilkan {filteredCount} / {totalCount} kartu
+        <span className="font-mono text-xs font-medium text-duo-muted tabular-nums">
+          {filteredCount} / {totalCount} kartu
         </span>
       </div>
     </div>

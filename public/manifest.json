@@ -5,8 +5,8 @@
   "start_url": "/home",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#131f24",
-  "theme_color": "#131f24",
+  "background_color": "#0c1316",
+  "theme_color": "#0c1316",
   "lang": "id",
   "categories": ["education", "productivity"],
   "icons": [

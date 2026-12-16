@@ -8,7 +8,13 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { playSoundFx, speakBrowser, stopBrowserSpeech } from '@/lib/audio-fx';
+import { SmartAudioButton } from '@/components/ui/SmartAudioButton';
+import {
+  playSoundFx,
+  speakBrowser,
+  stopAllSmartAudio,
+  stopBrowserSpeech,
+} from '@/lib/audio-fx';
 import {
   isSentenceCard,
   todayDateString,
@@ -20,6 +26,8 @@ interface MatchItem {
   english: string;
   indonesian: string;
   ipa?: string;
+  example?: string;
+  exampleTranslation?: string;
 }
 
 interface SlotCell {
@@ -111,11 +119,18 @@ function prepareMatchDeck(rawCards: VocabCard[], maxPairs = 15): MatchItem[] {
     if (!en || !id || seenEn.has(enKey) || seenId.has(idKey)) continue;
     seenEn.add(enKey);
     seenId.add(idKey);
+    const rawExample = String(card.example || '').trim();
+    const hasDistinctExample =
+      rawExample.length > 0 && rawExample.toLowerCase() !== enKey;
     deck.push({
       id: card.id,
       english: en,
       indonesian: id,
       ipa: card.ipa_phonetics || undefined,
+      example: hasDistinctExample ? rawExample : undefined,
+      exampleTranslation: hasDistinctExample
+        ? String(card.example_translation || '').trim() || undefined
+        : undefined,
     });
     if (deck.length >= maxPairs) break;
   }
@@ -559,7 +574,7 @@ function WordMatchModalContent({
 
   const handleClose = () => {
     clearAllTimers();
-    stopBrowserSpeech();
+    stopAllSmartAudio();
     onClose();
   };
 
@@ -589,7 +604,7 @@ function WordMatchModalContent({
     if (isSelected) {
       return 'border-duo-blue border-b-[3px] bg-duo-blue/14 text-duo-blue';
     }
-    return 'border-duo-line border-b-[3px] bg-[#1C1C1F] text-duo-text hover:bg-[#242429]';
+    return 'border-duo-line border-b-[3px] bg-duo-card text-duo-text hover:bg-[#1a282f] active:scale-[0.98]';
   };
 
   return (
@@ -598,35 +613,35 @@ function WordMatchModalContent({
       onClick={handleClose}
     >
       <div
-        className="flex max-h-[90dvh] w-full max-w-[540px] flex-col overflow-hidden rounded-2xl border border-duo-line bg-duo-bg shadow-xl"
+        className="flex max-h-[90dvh] w-full max-w-[540px] flex-col overflow-hidden border border-duo-line bg-duo-bg"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Top Progress Header (Duolingo-inspired clean dark bar, no timer) */}
+        {/* Top Progress Header (clean dark bar, no timer) */}
         <div className="flex items-center gap-3 border-b border-duo-line px-4 py-3.5 sm:px-5">
           <button
             type="button"
             onClick={handleClose}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-duo-muted transition hover:bg-white/[0.05] hover:text-duo-text"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[2px] text-duo-muted transition hover:bg-duo-card hover:text-duo-text active:scale-[0.96]"
             aria-label="Tutup Cocokkan Kata"
           >
             <X className="h-5 w-5" />
           </button>
 
-          <div className="h-3 flex-1 overflow-hidden rounded-full bg-duo-line">
+          <div className="h-1.5 flex-1 overflow-hidden bg-duo-line">
             <div
-              className="h-full rounded-full bg-duo-green transition-all duration-300"
+              className="h-full bg-duo-blue transition-all duration-300"
               style={{ width: `${progressPct}%` }}
             />
           </div>
 
-          <span className="shrink-0 text-xs font-semibold tabular-nums text-duo-muted">
+          <span className="shrink-0 font-mono text-xs font-semibold tabular-nums text-duo-muted">
             {matchedCount} / {totalTarget}
           </span>
 
           <button
             type="button"
             onClick={() => setSoundOn((v) => !v)}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-duo-line bg-duo-card text-duo-muted transition hover:text-duo-text"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[2px] border border-duo-line bg-duo-card text-duo-muted transition hover:border-duo-line-2 hover:text-duo-text active:scale-[0.96]"
             title={soundOn ? 'Matikan suara kata' : 'Nyalakan suara kata'}
             aria-label={soundOn ? 'Matikan suara kata' : 'Nyalakan suara kata'}
           >
@@ -663,7 +678,7 @@ function WordMatchModalContent({
             </div>
           ) : done ? (
             <div className="space-y-5 py-3 text-center animate-fade-in">
-              <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-duo-green/15 text-duo-green">
+              <div className="mx-auto inline-flex h-12 w-12 items-center justify-center border border-duo-green/35 bg-duo-green/12 text-duo-green">
                 <CheckCircle2 className="h-6 w-6" />
               </div>
 
@@ -678,35 +693,65 @@ function WordMatchModalContent({
               </div>
 
               {missedItems.length > 0 ? (
-                <div className="rounded-2xl border border-duo-line bg-duo-card p-4 text-left">
+                <div className="border border-duo-line bg-duo-card p-4 text-left">
                   <div className="text-[11px] font-semibold tracking-wider text-duo-yellow uppercase">
-                    Sempat Ketuker ({missedItems.length}) · Ketuk buat Dengar
+                    Sempat Ketuker ({missedItems.length}) · Dengar &amp; Lihat Contohnya
                   </div>
-                  <div className="mt-2.5 space-y-1.5">
-                    {missedItems.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() =>
-                          speakBrowser(item.english, targetLang, 0.92)
-                        }
-                        className="flex w-full items-center justify-between gap-2 rounded-xl border border-duo-line bg-duo-card-sub px-3 py-2 text-left transition hover:border-duo-blue/50"
-                      >
-                        <div className="min-w-0">
-                          <span className="text-sm font-semibold text-duo-text">
-                            {item.english}
-                          </span>
-                          <span className="ml-2 text-xs text-duo-muted">
-                            — {item.indonesian}
-                          </span>
+                  <div className="mt-2.5 space-y-2">
+                    {missedItems.map((item) => {
+                      const cleanExample = String(item.example || '').trim();
+                      const cleanExampleTrans = String(
+                        item.exampleTranslation || ''
+                      ).trim();
+                      return (
+                        <div
+                          key={item.id}
+                          className="border border-duo-line bg-duo-card-sub px-3 py-2.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <span className="text-sm font-semibold text-duo-text">
+                                {item.english}
+                              </span>
+                              <span className="ml-2 text-xs text-duo-muted">
+                                — {item.indonesian}
+                              </span>
+                            </div>
+                            <SmartAudioButton
+                              text={item.english}
+                              targetLang={targetLang}
+                              size="sm"
+                              title={`Dengar kata ${item.english}`}
+                            />
+                          </div>
+
+                          {cleanExample && (
+                            <div className="mt-2 flex items-start justify-between gap-2 border-t border-duo-line/60 pt-2">
+                              <div className="min-w-0 text-xs">
+                                <p className="italic text-duo-text/90">
+                                  “{cleanExample}”
+                                </p>
+                                {cleanExampleTrans && (
+                                  <p className="mt-0.5 text-[11px] text-duo-muted">
+                                    {cleanExampleTrans}
+                                  </p>
+                                )}
+                              </div>
+                              <SmartAudioButton
+                                text={cleanExample}
+                                targetLang={targetLang}
+                                size="xs"
+                                title="Dengar contoh kalimat"
+                              />
+                            </div>
+                          )}
                         </div>
-                        <Volume2 className="h-4 w-4 shrink-0 text-duo-blue" />
-                      </button>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               ) : (
-                <div className="rounded-xl border border-duo-green/30 bg-duo-green/10 px-4 py-3 text-xs font-medium text-duo-green">
+                <div className="border border-duo-green/30 bg-duo-green/10 px-4 py-3 text-xs font-medium text-duo-green">
                   Mulus tanpa satu pun salah ketuk!
                 </div>
               )}
@@ -754,7 +799,7 @@ function WordMatchModalContent({
                       type="button"
                       disabled={!cell.item || cell.status !== 'idle'}
                       onClick={() => handleTapLeft(idx)}
-                      className={`flex min-h-[60px] w-full cursor-pointer items-center justify-center rounded-2xl border px-3 py-2.5 text-center text-sm font-semibold leading-snug transition-colors duration-75 select-none ${tileStyle(
+                      className={`flex min-h-[60px] w-full cursor-pointer items-center justify-center rounded-[2px] border px-3 py-2.5 text-center text-sm font-semibold leading-snug transition-colors duration-75 select-none ${tileStyle(
                         cell.status,
                         selectedLeft === idx
                       )}`}
@@ -774,7 +819,7 @@ function WordMatchModalContent({
                       type="button"
                       disabled={!cell.item || cell.status !== 'idle'}
                       onClick={() => handleTapRight(idx)}
-                      className={`flex min-h-[60px] w-full cursor-pointer items-center justify-center rounded-2xl border px-3 py-2.5 text-center text-sm font-semibold leading-snug transition-colors duration-75 select-none ${tileStyle(
+                      className={`flex min-h-[60px] w-full cursor-pointer items-center justify-center rounded-[2px] border px-3 py-2.5 text-center text-sm font-semibold leading-snug transition-colors duration-75 select-none ${tileStyle(
                         cell.status,
                         selectedRight === idx
                       )}`}

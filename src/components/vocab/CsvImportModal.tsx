@@ -157,7 +157,7 @@ export function CsvImportModal({
               type="file"
               accept=".csv,text/csv"
               onChange={handleFileChange}
-              className="duo-input cursor-pointer text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-duo-blue file:px-3 file:py-1.5 file:text-xs file:font-extrabold file:text-white"
+              className="duo-input cursor-pointer text-sm file:mr-3 file:rounded-[2px] file:border-0 file:bg-duo-blue file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#0c1316]"
             />
           </div>
 

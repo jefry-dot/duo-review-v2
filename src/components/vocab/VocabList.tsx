@@ -2,8 +2,8 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Pencil, Trash2, Volume2 } from 'lucide-react';
-import { speakBrowser } from '@/lib/audio-fx';
+import { Pencil, Trash2 } from 'lucide-react';
+import { SmartAudioButton } from '@/components/ui/SmartAudioButton';
 import {
   isSentenceCard,
   todayDateString,
@@ -141,32 +141,31 @@ export function VocabList({
               <div className="min-w-0 flex-1 space-y-1.5">
                 <div className="flex flex-wrap items-center gap-1.5">
                   {activeTab === 'all' && (
-                    <span className="rounded-md border border-duo-blue/35 bg-duo-blue/10 px-1.5 py-0.5 text-[10px] font-semibold text-duo-blue">
+                    <span className="border border-duo-blue/35 bg-duo-blue/10 px-1.5 py-0.5 text-[10px] font-semibold text-duo-blue">
                       Kalimat
                     </span>
                   )}
                   <span
-                    className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold ${badge.cls}`}
+                    className={`border px-2 py-0.5 text-[10px] font-semibold ${badge.cls}`}
                   >
                     {badge.label}
                   </span>
                   {w.grammar_tag && (
-                    <span className="rounded-md border border-duo-line bg-duo-card-sub px-2 py-0.5 text-[10px] font-medium text-duo-muted">
+                    <span className="border border-duo-line bg-duo-card-sub px-2 py-0.5 text-[10px] font-medium text-duo-muted">
                       {w.grammar_tag}
                     </span>
                   )}
                 </div>
 
                 <div className="flex items-start gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => speakBrowser(w.word, targetLang)}
-                    className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-duo-line bg-duo-card-sub text-duo-blue transition hover:border-duo-blue/60"
-                    title="Dengar kalimat"
-                    aria-label="Dengar kalimat"
-                  >
-                    <Volume2 className="h-3.5 w-3.5" />
-                  </button>
+                  <SmartAudioButton
+                    text={w.word}
+                    targetLang={targetLang}
+                    size="sm"
+                    showSlowToggle
+                    className="mt-0.5"
+                    title="Dengar kalimat (bisa dijeda)"
+                  />
                   <div className="min-w-0 flex-1">
                     <p className="text-[15px] font-semibold leading-snug text-duo-text">
                       {w.word}
@@ -186,7 +185,7 @@ export function VocabList({
 
                 <div className="flex flex-wrap items-center gap-2 pl-9 pt-0.5 text-[11px] text-duo-muted">
                   {w.unit && (
-                    <span className="rounded bg-duo-bg px-1.5 py-0.5 font-medium">
+                    <span className="border border-duo-line/60 bg-duo-bg px-1.5 py-0.5 font-medium">
                       {w.unit}
                     </span>
                   )}
@@ -202,7 +201,7 @@ export function VocabList({
                 <button
                   type="button"
                   onClick={() => onEdit(w)}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-duo-line bg-duo-bg text-duo-muted hover:border-duo-blue hover:text-duo-blue"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-[2px] border border-duo-line bg-duo-bg text-duo-muted transition hover:border-duo-blue hover:text-duo-blue active:scale-[0.96]"
                   title="Edit kalimat"
                 >
                   <Pencil className="h-3.5 w-3.5" />
@@ -210,7 +209,7 @@ export function VocabList({
                 <button
                   type="button"
                   onClick={() => onDelete(w)}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-duo-line bg-duo-bg text-duo-muted hover:border-duo-red hover:text-duo-red"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-[2px] border border-duo-line bg-duo-bg text-duo-muted transition hover:border-duo-red hover:text-duo-red active:scale-[0.96]"
                   title="Hapus kalimat"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
@@ -228,35 +227,27 @@ export function VocabList({
           >
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => speakBrowser(w.word, targetLang)}
-                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-duo-line bg-duo-card-sub text-duo-blue transition hover:border-duo-blue/60"
+                <SmartAudioButton
+                  text={w.word}
+                  targetLang={targetLang}
+                  size="sm"
                   title="Dengar pelafalan"
-                  aria-label="Dengar pelafalan"
-                >
-                  <Volume2 className="h-3.5 w-3.5" />
-                </button>
+                />
                 <span className="text-[15px] font-bold text-duo-text">
                   {w.word}
                 </span>
-                {w.ipa_phonetics && (
-                  <span className="rounded bg-duo-bg px-1.5 py-0.5 font-mono text-[11px] text-duo-blue">
-                    {w.ipa_phonetics}
-                  </span>
-                )}
                 {activeTab === 'all' && (
-                  <span className="rounded-md border border-duo-green/30 bg-duo-green/10 px-1.5 py-0.5 text-[10px] font-semibold text-duo-green">
+                  <span className="border border-duo-green/30 bg-duo-green/10 px-1.5 py-0.5 text-[10px] font-semibold text-duo-green">
                     Kata
                   </span>
                 )}
                 <span
-                  className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold ${badge.cls}`}
+                  className={`border px-2 py-0.5 text-[10px] font-semibold ${badge.cls}`}
                 >
                   {badge.label}
                 </span>
                 {w.grammar_tag && (
-                  <span className="rounded-md border border-duo-line bg-duo-card-sub px-2 py-0.5 text-[10px] font-medium text-duo-muted">
+                  <span className="border border-duo-line bg-duo-card-sub px-2 py-0.5 text-[10px] font-medium text-duo-muted">
                     {w.grammar_tag}
                   </span>
                 )}
@@ -291,7 +282,7 @@ export function VocabList({
               <button
                 type="button"
                 onClick={() => onEdit(w)}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-duo-line bg-duo-bg text-duo-muted hover:border-duo-blue hover:text-duo-blue"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-[2px] border border-duo-line bg-duo-bg text-duo-muted transition hover:border-duo-blue hover:text-duo-blue active:scale-[0.96]"
                 title="Edit kata"
               >
                 <Pencil className="h-3.5 w-3.5" />
@@ -299,7 +290,7 @@ export function VocabList({
               <button
                 type="button"
                 onClick={() => onDelete(w)}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-duo-line bg-duo-bg text-duo-muted hover:border-duo-red hover:text-duo-red"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-[2px] border border-duo-line bg-duo-bg text-duo-muted transition hover:border-duo-red hover:text-duo-red active:scale-[0.96]"
                 title="Hapus kata"
               >
                 <Trash2 className="h-3.5 w-3.5" />

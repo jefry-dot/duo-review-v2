@@ -7,6 +7,7 @@ import { useAppContext } from '@/components/providers/AppContext';
 import { useToast } from '@/components/providers/ToastProvider';
 import {
   getCachedTtsAudio,
+  getPreferredTtsVoice,
   playSoundFx,
   setCachedTtsAudio,
   speakBrowser,
@@ -149,7 +150,8 @@ export function ShadowingDrill() {
   const playModelAudio = async () => {
     if (!active || playingModel) return;
     setPlayingModel(true);
-    const cacheKey = `shadow_tts_${active.sentence}`;
+    const preferredVoice = getPreferredTtsVoice();
+    const cacheKey = `v2:single:${preferredVoice}:${active.sentence.trim().toLowerCase()}`;
 
     try {
       let dataUrl = await getCachedTtsAudio(cacheKey);
@@ -160,8 +162,7 @@ export function ShadowingDrill() {
           body: JSON.stringify({
             mode: 'single',
             text: active.sentence,
-            voice: 'Kore',
-            style: 'clear, articulate native speaker pronunciation for shadowing practice',
+            voice: preferredVoice,
           }),
         });
         if (res.ok) {
@@ -274,15 +275,15 @@ export function ShadowingDrill() {
   return (
     <div className="space-y-4">
       <div className="duo-card p-5 sm:p-6">
-        <h2 className="text-lg font-black text-duo-text">
-          🗣️ Shadowing Lab (Tiru Intonasi &amp; Stress)
+        <h2 className="text-base font-bold text-duo-text">
+          Latih Ucap &amp; Intonasi
         </h2>
         <p className="mt-0.5 text-xs text-duo-muted">
-          1. Dengarkan suara native · 2. Rekam suaramu menirukan persis · 3. AI evaluasi pengucapan per kata!
+          1. Dengarkan suara native · 2. Rekam suaramu menirukan persis · 3. AI evaluasi pengucapan per kata.
         </p>
 
         {/* Sentence Picker */}
-        <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto pb-1">
+        <div className="no-scrollbar mt-3 flex gap-1.5 overflow-x-auto pb-1">
           {drills.map((d, idx) => (
             <button
               key={d.id}
@@ -293,10 +294,10 @@ export function ShadowingDrill() {
                 setRecordedBlob(null);
                 setResult(null);
               }}
-              className={`shrink-0 rounded-full border-2 px-3 py-1 text-xs font-extrabold transition ${
+              className={`shrink-0 rounded-[2px] border px-2.5 py-1 text-xs font-semibold transition active:scale-[0.98] ${
                 selectedIdx === idx
                   ? 'border-duo-blue bg-duo-blue/15 text-duo-blue'
-                  : 'border-duo-line bg-duo-bg text-duo-muted hover:text-duo-text'
+                  : 'border-duo-line bg-duo-bg text-duo-muted hover:border-duo-line-2 hover:text-duo-text'
               }`}
             >
               {d.label}
@@ -307,19 +308,14 @@ export function ShadowingDrill() {
         {/* Target Sentence Display */}
         {active && (
           <div className="duo-card-sub mt-4 space-y-3 p-5">
-            <div className="text-xl font-black leading-relaxed text-duo-text">
+            <div className="text-xl font-bold leading-relaxed text-duo-text">
               “{active.sentence}”
             </div>
-            {active.ipa && (
-              <div className="rounded-xl bg-duo-bg px-3 py-2 font-mono text-xs leading-relaxed text-duo-blue">
-                {active.ipa}
-              </div>
-            )}
             <div className="text-sm italic text-duo-muted">
               {active.translation}
             </div>
-            <div className="text-xs font-bold text-duo-yellow">
-              💡 {active.focusTip}
+            <div className="text-xs font-medium text-duo-yellow">
+              <span className="font-semibold">Fokus:</span> {active.focusTip}
             </div>
 
             <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -327,7 +323,7 @@ export function ShadowingDrill() {
                 type="button"
                 disabled={playingModel}
                 onClick={playModelAudio}
-                className="duo-btn duo-btn-blue text-xs"
+                className="duo-btn duo-btn-brand text-xs"
               >
                 <Volume2 className="h-4 w-4" />
                 {playingModel ? 'Memutar Suara...' : 'Putar Contoh Native'}
@@ -335,13 +331,13 @@ export function ShadowingDrill() {
               <button
                 type="button"
                 onClick={() => setSlowMode((v) => !v)}
-                className={`rounded-xl border-2 px-3 py-2 text-xs font-extrabold transition ${
+                className={`rounded-[2px] border px-3 py-2 text-xs font-semibold transition active:scale-[0.98] ${
                   slowMode
-                    ? 'border-duo-yellow bg-duo-yellow/15 text-duo-yellow'
-                    : 'border-duo-line bg-duo-bg text-duo-muted'
+                    ? 'border-duo-blue/50 bg-duo-blue/15 text-duo-blue'
+                    : 'border-duo-line bg-duo-bg text-duo-muted hover:text-duo-text'
                 }`}
               >
-                🐢 Mode Lambat: {slowMode ? 'ON (0.82x)' : 'OFF (1.0x)'}
+                Mode Lambat: {slowMode ? 'ON (0.82x)' : 'OFF (1.0x)'}
               </button>
             </div>
           </div>
@@ -349,7 +345,7 @@ export function ShadowingDrill() {
 
         {/* Recorder */}
         <div className="mt-4 space-y-3 border-t border-duo-line pt-4">
-          <div className="text-xs font-extrabold text-duo-muted uppercase">
+          <div className="text-xs font-semibold tracking-wider text-duo-muted uppercase">
             Langkah 2: Rekam Suaramu
           </div>
           <AudioRecorder
@@ -372,8 +368,8 @@ export function ShadowingDrill() {
             >
               <Sparkles className="h-4 w-4" />
               {evaluating
-                ? 'Gemini 3.8 Flash sedang mendengarkan & mengevaluasi...'
-                : 'Evaluasi Pengucapan Sekarang ✨'}
+                ? 'AI sedang mendengarkan & mengevaluasi...'
+                : 'Evaluasi Pengucapan Sekarang'}
             </button>
           )}
         </div>
@@ -384,22 +380,22 @@ export function ShadowingDrill() {
         <div className="duo-card space-y-4 p-5 sm:p-6 animate-fade-in">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="text-xs font-extrabold text-duo-blue uppercase">
-                Hasil Evaluasi Shadowing
+              <div className="text-xs font-semibold tracking-wider text-duo-blue uppercase">
+                Hasil Evaluasi
               </div>
-              <div className="mt-1 text-2xl font-black text-duo-green">
+              <div className="mt-1 text-2xl font-bold text-duo-green tabular-nums">
                 Skor {result.overallScore} / 100
               </div>
             </div>
             <div className="flex gap-2 text-center text-xs">
-              <div className="rounded-xl border border-duo-line bg-duo-bg px-3.5 py-2">
-                <div className="text-base font-black text-duo-blue">
+              <div className="border border-duo-line bg-duo-bg px-3.5 py-2">
+                <div className="text-base font-bold text-duo-blue tabular-nums">
                   {result.pronunciationScore}%
                 </div>
                 <div className="text-[10px] text-duo-muted">Pronunciation</div>
               </div>
-              <div className="rounded-xl border border-duo-line bg-duo-bg px-3.5 py-2">
-                <div className="text-base font-black text-duo-yellow">
+              <div className="border border-duo-line bg-duo-bg px-3.5 py-2">
+                <div className="text-base font-bold text-duo-yellow tabular-nums">
                   {result.fluencyScore}%
                 </div>
                 <div className="text-[10px] text-duo-muted">Fluency</div>
@@ -407,40 +403,37 @@ export function ShadowingDrill() {
             </div>
           </div>
 
-          <div className="rounded-xl border border-duo-line bg-duo-bg p-3.5 text-sm">
-            <div className="mb-1 text-xs font-extrabold text-duo-muted uppercase">
-              🎙️ Yang Terdengar dari Rekamanmu (Verbatim):
+          <div className="border border-duo-line bg-duo-bg p-3.5 text-sm">
+            <div className="mb-1 text-xs font-semibold tracking-wider text-duo-muted uppercase">
+              Yang Terdengar dari Rekamanmu:
             </div>
             <p className="font-semibold text-duo-text">“{result.transcript}”</p>
           </div>
 
-          <p className="text-base leading-relaxed text-duo-text">
+          <p className="text-sm leading-relaxed text-duo-text">
             {result.coachSummary}
           </p>
 
           {result.pronunciationIssues?.length > 0 && (
             <div className="space-y-2">
-              <h3 className="text-sm font-black text-duo-yellow">
-                🎯 Perbaikan Pengucapan Per Kata
+              <h3 className="text-sm font-bold text-duo-yellow">
+                Perbaikan Pengucapan Per Kata
               </h3>
               {result.pronunciationIssues.map((iss, i) => (
                 <div
                   key={i}
-                  className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-duo-line bg-duo-bg p-3 text-sm"
+                  className="flex flex-wrap items-start justify-between gap-2 border border-duo-line bg-duo-bg p-3 text-sm"
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <b className="text-duo-text">{iss.word}</b>
-                      <span className="font-mono text-xs text-duo-blue">
-                        {iss.correctIpa}
-                      </span>
                       {iss.heardAs && (
                         <span className="text-xs text-duo-red">
                           (terdengar: “{iss.heardAs}”)
                         </span>
                       )}
                     </div>
-                    <div className="mt-1 text-xs text-duo-muted">💡 {iss.tip}</div>
+                    <div className="mt-1 text-xs text-duo-muted">{iss.tip}</div>
                   </div>
                   <button
                     type="button"
@@ -456,7 +449,7 @@ export function ShadowingDrill() {
                         grammar_tag: 'Pronunciation',
                       })
                     }
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-duo-green/60 bg-duo-green/12 px-2.5 py-1 text-xs font-extrabold text-duo-green"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-[2px] border border-duo-green/50 bg-duo-green/12 px-2.5 py-1 text-xs font-semibold text-duo-green active:scale-[0.98]"
                   >
                     {savedKeys.has(`sh_${iss.word}`) ? (
                       <>
@@ -464,7 +457,7 @@ export function ShadowingDrill() {
                       </>
                     ) : (
                       <>
-                        <BookmarkPlus className="h-3.5 w-3.5" /> SM-2
+                        <BookmarkPlus className="h-3.5 w-3.5" /> Simpan
                       </>
                     )}
                   </button>
@@ -475,23 +468,18 @@ export function ShadowingDrill() {
 
           {result.suggestedCards && result.suggestedCards.length > 0 && (
             <div className="space-y-2">
-              <h3 className="text-sm font-black text-duo-green">
-                📌 Kartu Rekomendasi SM-2
+              <h3 className="text-sm font-bold text-duo-green">
+                Rekomendasi Latihan
               </h3>
               {result.suggestedCards.map((card, i) => {
                 const k = `sh_sug_${card.word}_${i}`;
                 return (
                   <div
                     key={k}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-duo-green/35 bg-duo-bg p-3 text-sm"
+                    className="flex flex-wrap items-center justify-between gap-2 border border-duo-green/35 bg-duo-bg p-3 text-sm"
                   >
                     <div className="min-w-0 flex-1">
                       <b className="text-duo-text">{card.word}</b>{' '}
-                      {card.ipa && (
-                        <span className="font-mono text-xs text-duo-blue">
-                          {card.ipa}
-                        </span>
-                      )}{' '}
                       <span className="text-xs text-duo-muted">
                         = {card.meaning}
                       </span>
@@ -511,7 +499,7 @@ export function ShadowingDrill() {
                           grammar_tag: card.grammarTag || 'Pronunciation',
                         })
                       }
-                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-duo-green/60 bg-duo-green/12 px-2.5 py-1 text-xs font-extrabold text-duo-green"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-[2px] border border-duo-green/50 bg-duo-green/12 px-2.5 py-1 text-xs font-semibold text-duo-green active:scale-[0.98]"
                     >
                       {savedKeys.has(k) ? (
                         <>
@@ -519,7 +507,7 @@ export function ShadowingDrill() {
                         </>
                       ) : (
                         <>
-                          <BookmarkPlus className="h-3.5 w-3.5" /> SM-2
+                          <BookmarkPlus className="h-3.5 w-3.5" /> Simpan
                         </>
                       )}
                     </button>

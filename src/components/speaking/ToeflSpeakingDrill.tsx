@@ -597,7 +597,7 @@ export function ToeflSpeakingDrill() {
                   type="button"
                   disabled={playingNative}
                   onClick={playNativeVersion}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-duo-blue px-3 py-1.5 text-xs font-extrabold text-white active:scale-95"
+                  className="inline-flex items-center gap-1.5 rounded-[2px] bg-duo-blue px-3 py-1.5 text-xs font-semibold text-[#0c1316] active:scale-95"
                 >
                   <Volume2 className="h-3.5 w-3.5" />
                   {playingNative ? 'Memutar...' : 'Putar Versi Native'}

@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   Check,
+  Headphones,
   MessageSquareShare,
   Mic,
   MicOff,
@@ -12,9 +13,11 @@ import {
   Send,
   Target,
   Trash2,
+  Volume2,
 } from 'lucide-react';
 import { useAppContext } from '@/components/providers/AppContext';
 import { useToast } from '@/components/providers/ToastProvider';
+import { getPreferredTtsVoice } from '@/lib/audio-fx';
 import {
   useGeminiLiveSession,
   type LiveScenarioId,
@@ -71,7 +74,7 @@ export interface LiveVoiceTutorClientProps {
 export function LiveVoiceTutorClient({
   initialLogId = null,
 }: LiveVoiceTutorClientProps) {
-  const { profile, advancedMode } = useAppContext();
+  const { profile, advancedMode, ttsVoicePref } = useAppContext();
   const { toast } = useToast();
 
   const [scenario, setScenario] = useState<LiveScenarioId>(
@@ -169,7 +172,7 @@ export function LiveVoiceTutorClient({
 
   const handleStartCall = () => {
     setSentToCoach(false);
-    void live.startCall(effectiveScenario, 'Puck', {
+    void live.startCall(effectiveScenario, getPreferredTtsVoice(ttsVoicePref), {
       logId: useDuolingoMission ? activeDuolingoLog?.id : undefined,
       useDuolingoContext: useDuolingoMission,
     });
@@ -227,20 +230,20 @@ export function LiveVoiceTutorClient({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             {advancedMode && (
-              <span className="rounded-full border border-duo-green/45 bg-duo-green/12 px-2.5 py-0.5 text-[11px] font-black text-duo-green">
-                ⚡ Gemini 3.8 Live · Bidirectional Voice WebSocket
+              <span className="border border-duo-blue/45 bg-duo-blue/12 px-2.5 py-0.5 text-[11px] font-semibold text-duo-blue">
+                Gemini 3.8 Live · Bidirectional Voice WebSocket
               </span>
             )}
-            <h2 className={`${advancedMode ? 'mt-1.5' : ''} text-lg font-black text-duo-text`}>
+            <h2 className={`${advancedMode ? 'mt-1.5' : ''} text-base font-bold text-duo-text`}>
               {advancedMode
-                ? `📞 Live Voice Tutor (${profile.target_lang})`
-                : '📞 Ngobrol Suara Santai (1–2 Menit)'}
+                ? `Live Voice Tutor (${profile.target_lang})`
+                : 'Ngobrol Suara Santai (1–2 Menit)'}
             </h2>
             <p className="text-xs text-duo-muted">
               {advancedMode ? (
                 <>
                   Teleponan 2 arah real-time pakai Ephemeral Token. Pilih{' '}
-                  <b>Push-to-Talk</b> di tempat bising agar lebih hemat token!
+                  <b>Push-to-Talk</b> di tempat bising agar lebih hemat token.
                 </>
               ) : (
                 <>
@@ -251,13 +254,13 @@ export function LiveVoiceTutorClient({
             </p>
           </div>
 
-          <div className="flex rounded-xl border border-duo-line bg-duo-bg p-1 text-xs font-extrabold">
+          <div className="flex border border-duo-line bg-duo-bg p-1 text-xs font-semibold">
             <button
               type="button"
               onClick={() => live.setVadMode('auto')}
-              className={`rounded-lg px-2.5 py-1.5 transition ${
+              className={`rounded-[2px] px-2.5 py-1.5 transition active:scale-[0.98] ${
                 live.vadMode === 'auto'
-                  ? 'bg-duo-blue text-white'
+                  ? 'bg-[#75b7c5] text-[#0c1316]'
                   : 'text-duo-muted hover:text-duo-text'
               }`}
             >
@@ -266,9 +269,9 @@ export function LiveVoiceTutorClient({
             <button
               type="button"
               onClick={() => live.setVadMode('ptt')}
-              className={`rounded-lg px-2.5 py-1.5 transition ${
+              className={`rounded-[2px] px-2.5 py-1.5 transition active:scale-[0.98] ${
                 live.vadMode === 'ptt'
-                  ? 'bg-duo-blue text-white'
+                  ? 'bg-[#75b7c5] text-[#0c1316]'
                   : 'text-duo-muted hover:text-duo-text'
               }`}
             >
@@ -289,14 +292,14 @@ export function LiveVoiceTutorClient({
               type="button"
               disabled={live.status !== 'idle'}
               onClick={() => setScenario(sc.id)}
-              className={`rounded-xl border p-3 text-left transition ${
+              className={`rounded-[2px] border p-3 text-left transition active:scale-[0.99] ${
                 effectiveScenario === sc.id
-                  ? 'border-duo-green/45 bg-duo-green/10'
-                  : 'border-duo-line bg-duo-card-sub hover:border-duo-line/80'
+                  ? 'border-duo-blue bg-duo-blue/12'
+                  : 'border-duo-line bg-duo-card-sub hover:border-duo-line-2'
               } ${live.status !== 'idle' ? 'opacity-60' : ''}`}
             >
               <div className="text-sm font-semibold text-duo-text">
-                {advancedMode ? `${sc.emoji} ${sc.label}` : sc.label}
+                {sc.label}
               </div>
               <div className="mt-0.5 text-xs text-duo-muted">{sc.desc}</div>
             </button>
@@ -307,9 +310,9 @@ export function LiveVoiceTutorClient({
         {activeDuolingoLog &&
           (effectiveScenario === 'vocab_review' || effectiveScenario === 'daily') && (
             useDuolingoMission ? (
-              <div className="mt-4 rounded-xl border border-duo-green/35 bg-duo-green/[0.07] p-3.5">
+              <div className="mt-4 border border-duo-blue/35 bg-duo-blue/[0.07] p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-duo-green">
+                  <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-duo-blue">
                     <Target className="h-3.5 w-3.5 shrink-0" />
                     <span>Misi dari Duolingo: {activeDuolingoLog.summary_title}</span>
                   </div>
@@ -334,7 +337,7 @@ export function LiveVoiceTutorClient({
                         .map((w, idx) => (
                           <span
                             key={`${w.word}-${idx}`}
-                            className="rounded-lg border border-duo-line bg-duo-bg px-2.5 py-1 text-xs"
+                            className="border border-duo-line bg-duo-bg px-2.5 py-1 text-xs"
                           >
                             <b className="text-duo-text">{w.word}</b>
                             {w.meaning && (
@@ -351,7 +354,7 @@ export function LiveVoiceTutorClient({
                   type="button"
                   disabled={live.status !== 'idle'}
                   onClick={() => setUseDuolingoMission(true)}
-                  className="text-[11px] font-semibold text-duo-green hover:underline disabled:opacity-40"
+                  className="text-[11px] font-semibold text-duo-blue hover:underline disabled:opacity-40"
                 >
                   Aktifkan lagi misi Duolingo ({activeDuolingoLog.summary_title})
                 </button>
@@ -363,15 +366,15 @@ export function LiveVoiceTutorClient({
         {effectiveScenario === 'vocab_review' &&
           practiceWords.length > 0 &&
           !(activeDuolingoLog && useDuolingoMission) && (
-          <div className="mt-4 rounded-xl border border-duo-green/35 bg-duo-green/[0.06] p-3.5">
-            <div className="text-[11px] font-black text-duo-green uppercase">
-              🎯 Coba selipkan kata-kata ini pas ngobrol:
+          <div className="mt-4 border border-duo-blue/35 bg-duo-blue/[0.06] p-3.5">
+            <div className="text-[11px] font-semibold tracking-wider text-duo-blue uppercase">
+              Coba selipkan kata-kata ini pas ngobrol:
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {practiceWords.map((w) => (
                 <span
                   key={w.word}
-                  className="inline-flex items-center gap-1 rounded-lg border border-duo-line bg-duo-bg px-2.5 py-1 text-xs"
+                  className="inline-flex items-center gap-1 border border-duo-line bg-duo-bg px-2.5 py-1 text-xs"
                 >
                   <b className="text-duo-text">{w.word}</b>
                   <span className="text-duo-muted">· {w.meaning}</span>
@@ -384,22 +387,26 @@ export function LiveVoiceTutorClient({
         {/* Live Call Stage */}
         <div className="duo-card-sub mt-5 flex flex-col items-center p-6 text-center">
           <div
-            className={`flex h-24 w-24 items-center justify-center rounded-full border-4 text-4xl transition ${
+            className={`flex h-20 w-20 items-center justify-center border-2 transition ${
               live.status === 'connected'
                 ? live.aiSpeaking
-                  ? 'animate-pulse border-duo-green bg-duo-green/20 shadow-[0_0_28px_rgba(88,204,2,0.4)]'
-                  : 'border-duo-blue bg-duo-blue/15'
-                : 'border-duo-line bg-duo-bg'
+                  ? 'animate-pulse border-duo-green bg-duo-green/15 text-duo-green'
+                  : 'border-duo-blue bg-duo-blue/15 text-duo-blue'
+                : 'border-duo-line bg-duo-bg text-duo-muted'
             }`}
           >
-            {live.status === 'connected'
-              ? live.aiSpeaking
-                ? '🗣️'
-                : '🎧'
-              : '🦉'}
+            {live.status === 'connected' ? (
+              live.aiSpeaking ? (
+                <Volume2 className="h-8 w-8" />
+              ) : (
+                <Headphones className="h-8 w-8" />
+              )
+            ) : (
+              <Phone className="h-7 w-7" />
+            )}
           </div>
 
-          <div className="mt-3 text-sm font-black text-duo-text">
+          <div className="mt-3 text-sm font-semibold text-duo-text">
             {live.status === 'idle' && 'Siap Ngobrol Santai dengan AI'}
             {live.status === 'connecting' &&
               'Menyambungkan suara & mikrofon...'}
@@ -408,26 +415,26 @@ export function LiveVoiceTutorClient({
                 ? 'AI Tutor sedang berbicara... (kamu bisa memotong kapan saja)'
                 : live.vadMode === 'ptt'
                   ? live.pttTalking
-                    ? '🎙️ Mendengarkan suaramu...'
+                    ? 'Mendengarkan suaramu...'
                     : 'Tahan tombol di bawah untuk bicara'
                   : live.micActive
-                    ? '🎙️ Mikrofon aktif — langsung ngomong saja!'
-                    : '🔇 Mikrofon sedang dimute')}
+                    ? 'Mikrofon aktif — langsung ngomong saja'
+                    : 'Mikrofon sedang dimute')}
           </div>
 
           {/* Live Call Duration + Mic-Level Meter */}
           {live.status === 'connected' && (
             <div className="mt-3 w-full max-w-xs space-y-1.5">
-              <div className="flex items-center justify-between text-[11px] font-extrabold text-duo-muted">
-                <span>⏱️ {formatStudyDuration(live.durationSeconds, true)}</span>
+              <div className="flex items-center justify-between font-mono text-[11px] font-semibold text-duo-muted">
+                <span>{formatStudyDuration(live.durationSeconds, true)}</span>
                 <span>
-                  Mic Level:{' '}
+                  Mic:{' '}
                   <b className="tabular-nums text-duo-text">{live.micLevel}%</b>
                 </span>
               </div>
-              <div className="h-2 w-full overflow-hidden rounded-full bg-duo-line">
+              <div className="h-1.5 w-full overflow-hidden bg-duo-line">
                 <div
-                  className={`h-full rounded-full transition-all duration-75 ${micMeterColor}`}
+                  className={`h-full transition-all duration-75 ${micMeterColor}`}
                   style={{ width: `${Math.max(4, live.micLevel)}%` }}
                 />
               </div>
@@ -499,12 +506,12 @@ export function LiveVoiceTutorClient({
         <div className="mt-4">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-extrabold text-duo-muted uppercase">
-                💬 Live Subtitle Percakapan
+              <span className="text-xs font-semibold tracking-wider text-duo-muted uppercase">
+                Live Subtitle Percakapan
               </span>
               {live.status === 'idle' && live.durationSeconds > 0 && (
-                <span className="rounded bg-duo-card-sub px-2 py-0.5 text-[10px] font-bold text-duo-muted">
-                  ⏱️ {formatStudyDuration(live.durationSeconds, true)}
+                <span className="border border-duo-line bg-duo-card-sub px-2 py-0.5 font-mono text-[10px] font-semibold text-duo-muted">
+                  {formatStudyDuration(live.durationSeconds, true)}
                 </span>
               )}
             </div>
@@ -514,7 +521,7 @@ export function LiveVoiceTutorClient({
                 {live.subtitles.length >= 2 && (sentToCoach ? (
                   <Link
                     href="/coach"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-duo-green/55 bg-duo-green/15 px-3 py-1 text-xs font-extrabold text-duo-green"
+                    className="inline-flex items-center gap-1.5 rounded-[2px] border border-duo-green/50 bg-duo-green/12 px-3 py-1 text-xs font-semibold text-duo-green"
                   >
                     <Check className="h-3.5 w-3.5" />
                     Tersimpan! Buka Coach AI →
@@ -524,7 +531,7 @@ export function LiveVoiceTutorClient({
                     type="button"
                     disabled={sendingToCoach}
                     onClick={() => void handleSendSummaryToCoach()}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-duo-blue/55 bg-duo-blue/15 px-3 py-1 text-xs font-extrabold text-duo-blue hover:bg-duo-blue/25"
+                    className="inline-flex items-center gap-1.5 rounded-[2px] border border-duo-blue/50 bg-duo-blue/12 px-3 py-1 text-xs font-semibold text-duo-blue hover:bg-duo-blue/20 active:scale-[0.98]"
                   >
                     <MessageSquareShare className="h-3.5 w-3.5" />
                     {sendingToCoach
@@ -540,7 +547,7 @@ export function LiveVoiceTutorClient({
                       setSentToCoach(false);
                     }}
                     title="Bersihkan transkrip"
-                    className="inline-flex items-center gap-1 rounded-lg border border-duo-line px-2 py-1 text-[11px] font-bold text-duo-muted hover:border-duo-red hover:text-duo-red"
+                    className="inline-flex items-center gap-1 rounded-[2px] border border-duo-line px-2 py-1 text-[11px] font-semibold text-duo-muted hover:border-duo-red hover:text-duo-red active:scale-[0.98]"
                   >
                     <Trash2 className="h-3 w-3" /> Bersihkan
                   </button>
@@ -549,7 +556,7 @@ export function LiveVoiceTutorClient({
             )}
           </div>
 
-          <div className="h-[210px] space-y-2.5 overflow-y-auto rounded-2xl border border-duo-line bg-duo-bg p-3.5 text-sm">
+          <div className="h-[210px] space-y-2.5 overflow-y-auto border border-duo-line bg-duo-bg p-3.5 text-sm">
             {live.subtitles.length === 0 ? (
               <div className="py-14 text-center text-xs text-duo-muted">
                 Transkrip langsung ucapanmu dan balasan AI Tutor akan muncul di
@@ -564,13 +571,13 @@ export function LiveVoiceTutorClient({
                   }`}
                 >
                   <div
-                    className={`max-w-[85%] rounded-xl px-3 py-2 text-sm leading-relaxed ${
+                    className={`max-w-[85%] border px-3 py-2 text-sm leading-relaxed ${
                       s.role === 'user'
-                        ? 'bg-duo-blue font-bold text-white'
-                        : 'border border-duo-line bg-duo-card text-duo-text'
+                        ? 'border-duo-blue/40 bg-[#162329] font-medium text-duo-text'
+                        : 'border-duo-line bg-duo-card text-duo-text'
                     }`}
                   >
-                    <span className="mr-1.5 text-[10px] font-black uppercase opacity-75">
+                    <span className="mr-1.5 text-[10px] font-semibold tracking-wider uppercase text-duo-blue">
                       {s.role === 'user' ? 'Kamu:' : 'Tutor:'}
                     </span>
                     {s.text}

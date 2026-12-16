@@ -1,19 +1,17 @@
 import type { Metadata, Viewport } from 'next';
-import { JetBrains_Mono, Plus_Jakarta_Sans } from 'next/font/google';
+import { Geist, Geist_Mono } from 'next/font/google';
 import './globals.css';
 import { ToastProvider } from '@/components/providers/ToastProvider';
 import { PwaRegistrar } from '@/components/providers/PwaRegistrar';
 
-const plusJakartaSans = Plus_Jakarta_Sans({
+const geistSans = Geist({
   subsets: ['latin'],
-  weight: ['400', '500', '600', '700', '800'],
   variable: '--font-sans',
   display: 'swap',
 });
 
-const jetBrainsMono = JetBrains_Mono({
+const geistMono = Geist_Mono({
   subsets: ['latin'],
-  weight: ['400', '500', '600'],
   variable: '--font-mono',
   display: 'swap',
 });
@@ -29,13 +27,16 @@ export const metadata: Metadata = {
     title: 'Duo-Review',
   },
   icons: {
-    icon: '/icons/icon-192.png',
+    icon: [
+      { url: '/icons/icon.svg', type: 'image/svg+xml' },
+      { url: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+    ],
     apple: '/icons/icon-192.png',
   },
 };
 
 export const viewport: Viewport = {
-  themeColor: '#141416',
+  themeColor: '#0c1316',
   colorScheme: 'dark',
   width: 'device-width',
   initialScale: 1,
@@ -50,7 +51,7 @@ export default function RootLayout({
   return (
     <html
       lang="id"
-      className={`dark ${plusJakartaSans.variable} ${jetBrainsMono.variable}`}
+      className={`dark ${geistSans.variable} ${geistMono.variable}`}
     >
       <body className="min-h-dvh bg-duo-bg text-duo-text antialiased">
         <PwaRegistrar />
