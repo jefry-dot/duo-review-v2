@@ -62,28 +62,127 @@ export function playSoundFx(type: 'correct' | 'wrong' | 'complete') {
   }
 }
 
+let cachedVoices: SpeechSynthesisVoice[] = [];
+let voicesListenerBound = false;
+
+function getCachedVoices(): SpeechSynthesisVoice[] {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    return [];
+  }
+  if (!voicesListenerBound) {
+    voicesListenerBound = true;
+    try {
+      window.speechSynthesis.addEventListener?.('voiceschanged', () => {
+        cachedVoices = window.speechSynthesis.getVoices();
+      });
+    } catch {
+      // Ignore on browsers without EventTarget on speechSynthesis
+    }
+  }
+  if (cachedVoices.length === 0) {
+    cachedVoices = window.speechSynthesis.getVoices();
+  }
+  return cachedVoices;
+}
+
 export function speakBrowser(text: string, targetLang?: string, rate = 0.9) {
   if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text) {
     return;
   }
   try {
-    window.speechSynthesis.cancel();
+    const synth = window.speechSynthesis;
+    if (synth.speaking || synth.pending) {
+      synth.cancel();
+    }
     const utterance = new SpeechSynthesisUtterance(text);
     const isCyrillic = /[\u0400-\u04FF]/.test(text);
     const resolvedLang = isCyrillic ? 'Russian' : targetLang || 'English';
     utterance.lang = LANGS_VOICE[resolvedLang] || 'en-US';
     utterance.rate = rate;
 
-    const voices = window.speechSynthesis.getVoices();
+    const voices = getCachedVoices();
     const prefix = utterance.lang.slice(0, 2).toLowerCase();
     const matched = voices.find((v) =>
       v.lang.replace('_', '-').toLowerCase().startsWith(prefix)
     );
     if (matched) utterance.voice = matched;
-    window.speechSynthesis.speak(utterance);
+    synth.speak(utterance);
   } catch {
     // Ignore browser speech errors
   }
+}
+
+export function stopBrowserSpeech() {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  try {
+    const synth = window.speechSynthesis;
+    if (synth.speaking || synth.pending) {
+      synth.cancel();
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+export function speakBrowserAsync(
+  text: string,
+  targetLang?: string,
+  options?: { rate?: number; speaker?: 'user' | 'partner' }
+): Promise<void> {
+  return new Promise((resolve) => {
+    if (
+      typeof window === 'undefined' ||
+      !('speechSynthesis' in window) ||
+      !text.trim()
+    ) {
+      resolve();
+      return;
+    }
+
+    try {
+      const synth = window.speechSynthesis;
+      if (synth.speaking || synth.pending) {
+        synth.cancel();
+      }
+      const utterance = new SpeechSynthesisUtterance(text);
+      const isCyrillic = /[\u0400-\u04FF]/.test(text);
+      const resolvedLang = isCyrillic ? 'Russian' : targetLang || 'English';
+      utterance.lang = LANGS_VOICE[resolvedLang] || 'en-US';
+      utterance.rate = options?.rate ?? 0.92;
+
+      const voices = getCachedVoices();
+      const prefix = utterance.lang.slice(0, 2).toLowerCase();
+      const matchingVoices = voices.filter((v) =>
+        v.lang.replace('_', '-').toLowerCase().startsWith(prefix)
+      );
+
+      if (options?.speaker === 'partner') {
+        if (matchingVoices.length >= 2) {
+          utterance.voice = matchingVoices[1];
+        } else if (matchingVoices[0]) {
+          utterance.voice = matchingVoices[0];
+          utterance.pitch = 1.1;
+        }
+      } else if (matchingVoices[0]) {
+        utterance.voice = matchingVoices[0];
+        utterance.pitch = 0.96;
+      }
+
+      let settled = false;
+      const done = () => {
+        if (!settled) {
+          settled = true;
+          resolve();
+        }
+      };
+
+      utterance.onend = done;
+      utterance.onerror = done;
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      resolve();
+    }
+  });
 }
 
 // IndexedDB Audio Cache for Gemini 3.8 TTS so replays cost 0 API quota

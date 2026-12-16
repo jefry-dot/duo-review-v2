@@ -375,6 +375,68 @@ export interface DuolingoLog {
   created_at: string;
 }
 
+export type TranslateThreadMode = 'translate' | 'dialog';
+
+export interface TranslateVariation {
+  style: string;
+  english: string;
+  indonesian: string;
+}
+
+export interface TranslateKeyPhrase {
+  phrase: string;
+  meaning: string;
+  ipa: string;
+}
+
+export interface TranslateDialogReply {
+  english: string;
+  indonesian: string;
+}
+
+export interface TranslateAssistantReply {
+  mode?: TranslateThreadMode;
+  inputMode: 'indo_to_en' | 'en_polish';
+  naturalEnglish: string;
+  indonesianMeaning: string;
+  ipa: string;
+  shortNote: string;
+  grammarTag: string;
+  variations: TranslateVariation[];
+  keyPhrases: TranslateKeyPhrase[];
+  selectedEnglish?: string;
+  correctionTip?: string;
+  partnerReply?: TranslateDialogReply;
+  isClosing?: boolean;
+}
+
+export interface TranslateChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text?: string;
+  reply?: TranslateAssistantReply;
+  created_at: string;
+}
+
+export interface TranslateThreadSummary {
+  id: string;
+  mode: TranslateThreadMode;
+  title: string;
+  updatedAt: string;
+  promptCount: number;
+}
+
+export function isSentenceCard(
+  input: Pick<VocabCard, 'word'> | string
+): boolean {
+  const text = (
+    typeof input === 'string' ? input : String(input.word || '')
+  ).trim();
+  if (!text) return false;
+  const wordCount = text.split(/\s+/).filter(Boolean).length;
+  return wordCount >= 4 || /[.!?]$/.test(text);
+}
+
 export function todayDateString(): string {
   const d = new Date();
   const y = d.getFullYear();

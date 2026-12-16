@@ -2,7 +2,16 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Camera, Download, Plus, Upload, X } from 'lucide-react';
+import {
+  BookOpen,
+  Camera,
+  Download,
+  LayoutGrid,
+  MessageSquareText,
+  Plus,
+  Upload,
+  X,
+} from 'lucide-react';
 import { useAppContext } from '@/components/providers/AppContext';
 import { useToast } from '@/components/providers/ToastProvider';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
@@ -12,12 +21,14 @@ import {
   type VocabSourceFilter,
   type VocabStatusFilter,
 } from '@/components/vocab/VocabFilterBar';
-import { VocabList } from '@/components/vocab/VocabList';
+import { VocabList, type VocabKindTab } from '@/components/vocab/VocabList';
 import { CsvImportModal } from '@/components/vocab/CsvImportModal';
 import { VocabEditModal } from '@/components/vocab/VocabEditModal';
+import { WordMatchModal } from '@/components/review/WordMatchModal';
 import { STARTER_DECKS } from '@/lib/curriculum/starter-decks';
 import { playSoundFx } from '@/lib/audio-fx';
 import {
+  isSentenceCard,
   todayDateString,
   toLocalDateString,
   type VocabCard,
@@ -44,6 +55,7 @@ export default function VocabPage() {
   const [words, setWords] = useState<VocabCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [kindTab, setKindTab] = useState<VocabKindTab>('words');
   const [statusFilter, setStatusFilter] = useState<VocabStatusFilter>('all');
   const [sourceFilter, setSourceFilter] = useState<VocabSourceFilter>('all');
 
@@ -59,6 +71,7 @@ export default function VocabPage() {
   const [editing, setEditing] = useState<VocabCard | null>(null);
   const [csvModalOpen, setCsvModalOpen] = useState(false);
   const [scanModalOpen, setScanModalOpen] = useState(false);
+  const [wordMatchOpen, setWordMatchOpen] = useState(false);
   const [deletingCard, setDeletingCard] = useState<VocabCard | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [seedingDeck, setSeedingDeck] = useState<string | null>(null);
@@ -120,12 +133,45 @@ export default function VocabPage() {
     [bulkText]
   );
 
+  const wordCards = useMemo(
+    () => words.filter((w) => !isSentenceCard(w)),
+    [words]
+  );
+
+  const sentenceCards = useMemo(
+    () => words.filter((w) => isSentenceCard(w)),
+    [words]
+  );
+
+  const studiedStats = useMemo(() => {
+    const wordsReviewed = wordCards.filter((w) => (w.total_reviews || 0) > 0).length;
+    const wordsMastered = wordCards.filter((w) => (w.interval_days || 0) >= 21).length;
+    const sentencesReviewed = sentenceCards.filter(
+      (w) => (w.total_reviews || 0) > 0
+    ).length;
+    const sentencesMastered = sentenceCards.filter(
+      (w) => (w.interval_days || 0) >= 21
+    ).length;
+    return {
+      wordsReviewed,
+      wordsMastered,
+      sentencesReviewed,
+      sentencesMastered,
+    };
+  }, [wordCards, sentenceCards]);
+
+  const tabBaseCards = useMemo(() => {
+    if (kindTab === 'words') return wordCards;
+    if (kindTab === 'sentences') return sentenceCards;
+    return words;
+  }, [kindTab, wordCards, sentenceCards, words]);
+
   const filteredWords = useMemo(() => {
     const term = search.trim().toLowerCase();
     const today = todayDateString();
     const dToday = new Date(`${today}T00:00:00`).getTime();
 
-    return words.filter((w) => {
+    return tabBaseCards.filter((w) => {
       const matchText =
         !term ||
         (w.word || '').toLowerCase().includes(term) ||
@@ -167,7 +213,14 @@ export default function VocabPage() {
       if (statusFilter === 'week') return ageDays >= 0 && ageDays <= 6;
       return true;
     });
-  }, [words, search, statusFilter, sourceFilter]);
+  }, [tabBaseCards, search, statusFilter, sourceFilter]);
+
+  const matchPoolCards = useMemo(() => {
+    if (kindTab === 'words' && filteredWords.length >= 3) {
+      return filteredWords;
+    }
+    return wordCards;
+  }, [kindTab, filteredWords, wordCards]);
 
   const handleBulkAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -276,12 +329,21 @@ export default function VocabPage() {
             </h1>
             <p className="mt-0.5 text-xs text-duo-muted">
               {advancedMode
-                ? `${words.length} kartu tersimpan · filter status SM-2 & Mistake Bank`
-                : `${words.length} kata tersimpan dari Duolingo & latihanmu`}
+                ? `${wordCards.length} kata & frasa · ${sentenceCards.length} kalimat (${words.length} total SM-2)`
+                : `${wordCards.length} kata & frasa · ${sentenceCards.length} kalimat tersimpan`}
             </p>
           </div>
 
           <div className="flex flex-wrap gap-2">
+            {wordCards.length >= 3 && (
+              <button
+                type="button"
+                onClick={() => setWordMatchOpen(true)}
+                className="duo-btn duo-btn-secondary text-xs"
+              >
+                <LayoutGrid className="h-4 w-4 text-duo-green" /> Cocokkan Kata
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setScanModalOpen(true)}
@@ -410,6 +472,133 @@ export default function VocabPage() {
           </div>
         )}
 
+        {/* Word vs Sentence Segmented Tabs + Studied Progress Strip */}
+        <div className="mt-4 space-y-2.5">
+          <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-duo-line bg-duo-bg p-1">
+            <button
+              type="button"
+              onClick={() => setKindTab('words')}
+              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-semibold transition ${
+                kindTab === 'words'
+                  ? 'bg-duo-green/15 text-duo-green'
+                  : 'text-duo-muted hover:text-duo-text'
+              }`}
+            >
+              <BookOpen className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">Kata &amp; Frasa</span>
+              <span className="rounded bg-black/25 px-1.5 py-0.2 text-[11px] tabular-nums">
+                {wordCards.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setKindTab('sentences')}
+              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-semibold transition ${
+                kindTab === 'sentences'
+                  ? 'bg-duo-blue/15 text-duo-blue'
+                  : 'text-duo-muted hover:text-duo-text'
+              }`}
+            >
+              <MessageSquareText className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">Kalimat</span>
+              <span className="rounded bg-black/25 px-1.5 py-0.2 text-[11px] tabular-nums">
+                {sentenceCards.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setKindTab('all')}
+              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-semibold transition ${
+                kindTab === 'all'
+                  ? 'bg-white/[0.08] text-duo-text'
+                  : 'text-duo-muted hover:text-duo-text'
+              }`}
+            >
+              <span>Semua</span>
+              <span className="rounded bg-black/25 px-1.5 py-0.2 text-[11px] tabular-nums">
+                {words.length}
+              </span>
+            </button>
+          </div>
+
+          {!loading && words.length > 0 && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-duo-line bg-duo-card-sub px-3.5 py-2 text-xs text-duo-muted">
+              {kindTab === 'words' ? (
+                <>
+                  <span>
+                    Dipelajari:{' '}
+                    <b className="text-duo-text tabular-nums">
+                      {wordCards.length} kata
+                    </b>
+                  </span>
+                  <span>·</span>
+                  <span>
+                    Sudah diulang:{' '}
+                    <b className="text-duo-blue tabular-nums">
+                      {studiedStats.wordsReviewed}
+                    </b>
+                  </span>
+                  <span>·</span>
+                  <span>
+                    Hafal kuat:{' '}
+                    <b className="text-duo-green tabular-nums">
+                      {studiedStats.wordsMastered}
+                    </b>
+                  </span>
+                </>
+              ) : kindTab === 'sentences' ? (
+                <>
+                  <span>
+                    Tersimpan:{' '}
+                    <b className="text-duo-text tabular-nums">
+                      {sentenceCards.length} kalimat
+                    </b>
+                  </span>
+                  <span>·</span>
+                  <span>
+                    Sudah diulang:{' '}
+                    <b className="text-duo-blue tabular-nums">
+                      {studiedStats.sentencesReviewed}
+                    </b>
+                  </span>
+                  <span>·</span>
+                  <span>
+                    Hafal kuat:{' '}
+                    <b className="text-duo-green tabular-nums">
+                      {studiedStats.sentencesMastered}
+                    </b>
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span>
+                    Total:{' '}
+                    <b className="text-duo-text tabular-nums">
+                      {words.length} kartu
+                    </b>
+                  </span>
+                  <span>·</span>
+                  <span>
+                    <b className="text-duo-green tabular-nums">
+                      {wordCards.length}
+                    </b>{' '}
+                    kata &amp; frasa
+                  </span>
+                  <span>·</span>
+                  <span>
+                    <b className="text-duo-blue tabular-nums">
+                      {sentenceCards.length}
+                    </b>{' '}
+                    kalimat
+                  </span>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+
         <VocabFilterBar
           search={search}
           onSearchChange={setSearch}
@@ -418,7 +607,7 @@ export default function VocabPage() {
           sourceFilter={sourceFilter}
           onSourceFilterChange={setSourceFilter}
           filteredCount={filteredWords.length}
-          totalCount={words.length}
+          totalCount={tabBaseCards.length}
         />
       </div>
 
@@ -426,7 +615,9 @@ export default function VocabPage() {
         words={filteredWords}
         targetLang={profile.target_lang}
         loading={loading}
-        hasAnyWords={words.length > 0}
+        hasAnyWords={tabBaseCards.length > 0}
+        activeTab={kindTab}
+        advancedMode={advancedMode}
         onEdit={setEditing}
         onDelete={setDeletingCard}
       />
@@ -475,6 +666,20 @@ export default function VocabPage() {
           }
         }}
         onFallbackManualSaved={() => void loadWords()}
+      />
+
+      <WordMatchModal
+        open={wordMatchOpen}
+        targetLang={profile.target_lang}
+        cards={matchPoolCards}
+        title={
+          kindTab === 'words' &&
+          filteredWords.length >= 3 &&
+          filteredWords.length < wordCards.length
+            ? `Filter Kata (${filteredWords.length} kata)`
+            : 'Kata & Frasa'
+        }
+        onClose={() => setWordMatchOpen(false)}
       />
 
       <ConfirmModal

@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
   BookOpen,
   Flame,
+  Languages,
   Layers,
   LogOut,
   Menu,
@@ -24,7 +25,7 @@ import { formatStudyDuration } from '@/types/database';
 interface NavItem {
   href: string;
   emoji?: string;
-  icon?: 'review' | 'vocab' | 'speaking' | 'settings';
+  icon?: 'review' | 'vocab' | 'translate' | 'speaking' | 'settings';
   label: string;
   badge?: string;
 }
@@ -33,6 +34,7 @@ function renderNavIcon(item: NavItem, active: boolean) {
   const cls = `h-[18px] w-[18px] shrink-0 ${active ? 'text-duo-green' : 'text-duo-muted'}`;
   if (item.icon === 'review') return <Layers className={cls} />;
   if (item.icon === 'vocab') return <BookOpen className={cls} />;
+  if (item.icon === 'translate') return <Languages className={cls} />;
   if (item.icon === 'speaking') return <Mic className={cls} />;
   if (item.icon === 'settings') return <Settings className={cls} />;
   return <span className="text-base leading-none">{item.emoji}</span>;
@@ -61,6 +63,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const simpleNavItems: NavItem[] = [
     { href: '/review', icon: 'review', label: 'Ulang' },
     { href: '/vocab', icon: 'vocab', label: 'Kosakata' },
+    { href: '/translate', icon: 'translate', label: 'Terjemah' },
     { href: '/speaking', icon: 'speaking', label: 'Ngobrol' },
     { href: '/settings', icon: 'settings', label: 'Setelan' },
   ];
@@ -68,6 +71,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const fullNavItems: NavItem[] = [
     { href: '/home', emoji: '🏠', label: 'Today Hub' },
     { href: '/review', emoji: '🧠', label: 'Review' },
+    { href: '/translate', icon: 'translate', label: 'Terjemah' },
     {
       href: '/learn',
       emoji: isRussian ? '🇷🇺' : '🎓',
@@ -119,6 +123,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   const isWideRoute = pathname.startsWith('/toefl') || pathname.startsWith('/reader');
+  const isTranslateRoute = pathname.startsWith('/translate');
 
   return (
     <div className="min-h-dvh bg-duo-bg text-duo-text">
@@ -340,7 +345,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       >
         <div
           className={`mx-auto w-full ${
-            isWideRoute ? 'max-w-[1140px]' : advancedMode ? 'max-w-[820px]' : 'max-w-[680px]'
+            isWideRoute
+              ? 'max-w-[1140px]'
+              : isTranslateRoute
+                ? 'max-w-[980px]'
+                : advancedMode
+                  ? 'max-w-[820px]'
+                  : 'max-w-[680px]'
           }`}
         >
           {children}
@@ -353,7 +364,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           aria-label="Navigasi Bawah"
           className="fixed right-0 bottom-0 left-0 z-50 border-t border-duo-line bg-duo-sidebar/95 px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden"
         >
-          <div className="mx-auto grid max-w-md grid-cols-4 gap-1">
+          <div className="mx-auto grid max-w-md grid-cols-5 gap-0.5">
             {simpleNavItems.map((item) => {
               const active =
                 pathname === item.href || pathname.startsWith(`${item.href}/`);

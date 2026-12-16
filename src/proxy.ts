@@ -6,6 +6,7 @@ import { getSupabaseEnv } from '@/lib/supabase/config';
 const PROTECTED_PREFIXES = [
   '/home',
   '/review',
+  '/translate',
   '/learn',
   '/toefl',
   '/speaking',

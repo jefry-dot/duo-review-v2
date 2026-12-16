@@ -12,7 +12,7 @@ export const GEMINI_TTS_MODELS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite
 export const GEMINI_TRANSCRIBE_MODEL = 'gemini-3.5-transcribe' as const;
 export const GEMINI_LIVE_MODEL = 'gemini-3.8-live' as const;
 
-const GROQ_MODELS = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'] as const;
+const GROQ_MODELS = ['llama-3.3-70b-versatile'] as const;
 
 function parseKeyList(rawValues: (string | undefined)[]): string[] {
   const keys: string[] = [];
@@ -87,6 +87,7 @@ async function callGroqJson<T>(prompt: string): Promise<T | null> {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${apiKey}`,
           },
+          signal: AbortSignal.timeout(12_000),
           body: JSON.stringify({
             model,
             messages: [
@@ -121,14 +122,24 @@ export async function generateAiJson<T>(
   prompt: string,
   options?: {
     tier?: 'standard' | 'fast';
+    thinkingLevel?: 'minimal' | 'low' | 'medium' | 'high';
     systemInstruction?: string;
     allowGroqFallback?: boolean;
+    preferGroq?: boolean;
   }
 ): Promise<T> {
   const geminiKeys = getGeminiApiKeys();
   const models =
     options?.tier === 'fast' ? GEMINI_FAST_MODELS : GEMINI_TEXT_MODELS;
   const allowGroq = options?.allowGroqFallback !== false;
+  const preferGroq = Boolean(options?.preferGroq);
+
+  if (preferGroq && allowGroq) {
+    const groqFastResult = await callGroqJson<T>(prompt);
+    if (groqFastResult !== null) {
+      return groqFastResult;
+    }
+  }
 
   const errors: string[] = [];
 
@@ -138,11 +149,22 @@ export async function generateAiJson<T>(
 
     for (const model of models) {
       try {
-        const interaction = await client.interactions.create({
+        const resolvedThinkingLevel =
+          options?.thinkingLevel === 'minimal' && model === 'gemini-3.8-flash'
+            ? 'low'
+            : options?.tier === 'fast' && model === 'gemini-3.8-flash'
+              ? 'low'
+              : options?.thinkingLevel;
+
+        const timeoutMs = options?.tier === 'fast' ? 16_000 : 35_000;
+        const interactionPromise = client.interactions.create({
           model,
           input: prompt,
           ...(options?.systemInstruction
             ? { system_instruction: options.systemInstruction }
+            : {}),
+          ...(resolvedThinkingLevel
+            ? { generation_config: { thinking_level: resolvedThinkingLevel } }
             : {}),
           store: false,
           response_format: {
@@ -150,6 +172,13 @@ export async function generateAiJson<T>(
             mime_type: 'application/json',
           },
         });
+
+        const interaction = await Promise.race([
+          interactionPromise,
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error(`Timeout after ${timeoutMs}ms`)), timeoutMs)
+          ),
+        ]);
 
         const rawText = interaction.output_text || '';
         if (!rawText) {
@@ -169,7 +198,7 @@ export async function generateAiJson<T>(
     }
   }
 
-  if (allowGroq) {
+  if (allowGroq && !preferGroq) {
     const groqResult = await callGroqJson<T>(prompt);
     if (groqResult !== null) {
       return groqResult;

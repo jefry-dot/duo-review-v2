@@ -3,7 +3,7 @@
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Camera, Mic, Volume2, Zap } from 'lucide-react';
+import { Camera, LayoutGrid, Mic, Volume2, Zap } from 'lucide-react';
 import { useAppContext } from '@/components/providers/AppContext';
 import { useToast } from '@/components/providers/ToastProvider';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
@@ -12,6 +12,7 @@ import { DuolingoJournalStrip } from '@/components/duolingo/DuolingoJournalStrip
 import { DuolingoLogDrawer } from '@/components/duolingo/DuolingoLogDrawer';
 import { WordBankTray } from '@/components/review/WordBankTray';
 import { FeedbackBox } from '@/components/review/FeedbackBox';
+import { WordMatchModal } from '@/components/review/WordMatchModal';
 import { playSoundFx, speakBrowser } from '@/lib/audio-fx';
 import { normText, shuffleArray } from '@/lib/sm2';
 import {
@@ -92,6 +93,7 @@ function ReviewPageContent() {
   const [duolingoLogs, setDuolingoLogs] = useState<DuolingoLog[]>([]);
   const [loadingLogs, setLoadingLogs] = useState(true);
   const [selectedLogId, setSelectedLogId] = useState<string | null>(null);
+  const [wordMatchOpen, setWordMatchOpen] = useState(false);
   const [seedingStarter, setSeedingStarter] = useState(false);
   const pendingGradesRef = useRef<Set<Promise<void>>>(new Set());
   const autoStartedLogRef = useRef<string | null>(null);
@@ -1074,6 +1076,16 @@ function ReviewPageContent() {
                   </button>
                 )}
 
+                <button
+                  type="button"
+                  disabled={loadingSummary || totalWords < 3}
+                  onClick={() => setWordMatchOpen(true)}
+                  className="duo-btn duo-btn-secondary w-full text-xs"
+                >
+                  <LayoutGrid className="h-4 w-4 text-duo-green" />
+                  Cocokkan Kata (Latihan Kata per Kata)
+                </button>
+
                 <div className="grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
@@ -1130,6 +1142,12 @@ function ReviewPageContent() {
             setSelectedLogId(null);
             void loadDuolingoLogs();
           }}
+        />
+
+        <WordMatchModal
+          open={wordMatchOpen}
+          targetLang={profile.target_lang}
+          onClose={() => setWordMatchOpen(false)}
         />
       </div>
     );
@@ -1194,6 +1212,16 @@ function ReviewPageContent() {
                 : '🗓️ Rapikan Sisa Antrean ke 2–4 Hari (Tanpa Reset SM-2)'}
             </button>
           )}
+
+          <button
+            type="button"
+            disabled={loadingSummary || totalWords < 3}
+            onClick={() => setWordMatchOpen(true)}
+            className="duo-btn duo-btn-secondary w-full"
+          >
+            <LayoutGrid className="h-4 w-4 text-duo-green" />
+            Cocokkan Kata (Latihan Kata per Kata)
+          </button>
 
           <button
             type="button"
@@ -1315,6 +1343,12 @@ function ReviewPageContent() {
           setSelectedLogId(null);
           void loadDuolingoLogs();
         }}
+      />
+
+      <WordMatchModal
+        open={wordMatchOpen}
+        targetLang={profile.target_lang}
+        onClose={() => setWordMatchOpen(false)}
       />
     </div>
   );
